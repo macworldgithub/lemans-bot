@@ -388,7 +388,13 @@ const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 interface HoursBuild {
   file: HoursFile;
   internalNotes: number;
-  differences: { tab: string; date: string; theirs: string; used: string }[];
+  differences: { tab: string; date: string; theirs: string; used: string; usedTab: string }[];
+}
+
+/** Whether a DAY cell ("Thurs", "Tue", "Saturday") names the weekday of `date`; two letters tell them apart. */
+function dayMatches(dayCell: string, date: string): boolean {
+  const weekday = WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()];
+  return dayCell.trim().toLowerCase().slice(0, 2) === weekday.slice(0, 2);
 }
 
 function buildHours(knowledgeDir: string, warnings: string[], builtAt: string, now: Date, timezone: string): HoursBuild {
@@ -397,6 +403,7 @@ function buildHours(knowledgeDir: string, warnings: string[], builtAt: string, n
   const currentYear = Number(new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric' }).format(now));
   const tabInfo: HoursFile['tabs'] = [];
   const days = new Map<string, HoursDay>();
+  const dayTab = new Map<string, string>();
   const rejected: { tab: string; rows: Map<string, string> }[] = [];
   let internalNotes = 0;
 
@@ -412,34 +419,49 @@ function buildHours(knowledgeDir: string, warnings: string[], builtAt: string, n
       continue;
     }
     const rows = tab.rows.slice(1).filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r[dateCol] ?? ''));
-    const inYear = rows.filter((r) => r[dateCol]!.startsWith(name)).length;
     if (!rows.length) {
       tabInfo.push({ name, used: false, reason: 'no dates' });
-      continue;
-    }
-    if (inYear < rows.length / 2) {
-      const years = [...new Set(rows.map((r) => r[dateCol]!.slice(0, 4)))].join(', ');
-      tabInfo.push({ name, used: false, reason: `its dates are in ${years}, not ${name} (looks like a copy of the ${years} tab); no ${name} hours yet` });
-      rejected.push({ tab: name, rows: new Map(rows.map((r) => [r[dateCol]!, (r[hoursCol] ?? '').trim()])) });
       continue;
     }
     if (Number(name) < currentYear) {
       tabInfo.push({ name, used: false, reason: 'past year' });
       continue;
     }
+    // A new year's tab usually starts as a copy of the last one. Rows still dated in another year are
+    // never used, only compared with that year's own tab, so the client sees where the two disagree.
+    const inYear = rows.filter((r) => r[dateCol]!.startsWith(name));
+    const otherYears = rows.filter((r) => !r[dateCol]!.startsWith(name));
+    if (otherYears.length) rejected.push({ tab: name, rows: new Map(otherYears.map((r) => [r[dateCol]!, (r[hoursCol] ?? '').trim()])) });
+    if (!inYear.length) {
+      const years = [...new Set(rows.map((r) => r[dateCol]!.slice(0, 4)))].join(', ');
+      tabInfo.push({ name, used: false, reason: `its dates are in ${years}, not ${name} (looks like a copy of the ${years} tab); no ${name} hours yet` });
+      continue;
+    }
+    // New dates over copied rows: the DAY column still names last year's weekdays, and the hours
+    // beside them belong to those weekdays. Quoting them would give Friday hours on Saturdays.
+    const wrongDay = (r: string[]) => dayCol >= 0 && Boolean(r[dayCol]?.trim()) && !dayMatches(r[dayCol]!, r[dateCol]!);
+    const wrongDays = inYear.filter(wrongDay).length;
+    if (wrongDays > inYear.length / 2) {
+      tabInfo.push({
+        name,
+        used: false,
+        reason: `its DAY column names a different weekday from the date on ${wrongDays} of ${inYear.length} rows (looks like copied rows with new dates); no ${name} hours until the days and hours are filled in`,
+      });
+      continue;
+    }
     let bad = 0;
-    for (const r of rows) {
+    for (const r of inYear) {
       const date = r[dateCol]!;
-      if (!date.startsWith(name)) continue;
+      if (wrongDay(r)) {
+        bad++;
+        warnings.push(`Hours ${date}: DAY says "${r[dayCol]}" but the date is a ${WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()]}; Chloe will not quote that day.`);
+        continue;
+      }
       const parsed = parseHoursText(r[hoursCol] ?? '');
       if (!parsed) {
         bad++;
         warnings.push(`Hours ${date}: "${r[hoursCol] ?? ''}" is not a recognised time range; Chloe will not quote that day.`);
         continue;
-      }
-      const weekday = WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()];
-      if (dayCol >= 0 && r[dayCol] && !r[dayCol]!.toLowerCase().startsWith(weekday)) {
-        warnings.push(`Hours ${date}: DAY says "${r[dayCol]}" but the date is a ${weekday}.`);
       }
       const n = publicNotes(notesCol >= 0 ? (r[notesCol] ?? '') : '');
       if (n.internal) internalNotes++;
@@ -448,8 +470,10 @@ function buildHours(knowledgeDir: string, warnings: string[], builtAt: string, n
         continue;
       }
       days.set(date, { date, ...parsed, ...(n.label ? { label: n.label } : {}), ...(n.note ? { note: n.note } : {}) });
+      dayTab.set(date, name);
     }
-    tabInfo.push({ name, used: true, reason: `${rows.length - bad} days${bad ? `, ${bad} unreadable` : ''}` });
+    const ignored = otherYears.length ? `; ${otherYears.length} rows dated in another year ignored` : '';
+    tabInfo.push({ name, used: true, reason: `${inYear.length - bad} days${bad ? `, ${bad} not quoted` : ''}${ignored}` });
   }
 
   const sorted = [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
@@ -462,7 +486,7 @@ function buildHours(knowledgeDir: string, warnings: string[], builtAt: string, n
       const used = days.get(date);
       const parsed = parseHoursText(theirs);
       if (used && parsed && describe({ date, ...parsed } as HoursDay) !== describe(used)) {
-        differences.push({ tab: r.tab, date, theirs, used: describe(used) });
+        differences.push({ tab: r.tab, date, theirs, used: describe(used), usedTab: dayTab.get(date)! });
       }
     }
   }
@@ -571,8 +595,8 @@ function writeReview(
   }
   for (const t of hours.file.tabs.filter((t) => !t.used && t.reason !== 'past year')) p(`- **Hours tab "${t.name}"** not used: ${t.reason}.`);
   if (hours.differences.length) {
-    const d = hours.differences.map((x) => `${x.date}: "${x.tab}" tab says ${x.theirs}, "2026" tab says ${x.used}`).join('; ');
-    p(`- **Hours**: the rejected tab disagrees with the used tab on ${hours.differences.length} day(s) (${d}). Chloe uses the year tab that matches the dates.`);
+    const d = hours.differences.map((x) => `${x.date}: "${x.tab}" tab says ${x.theirs}, "${x.usedTab}" tab says ${x.used}`).join('; ');
+    p(`- **Hours**: rows dated in another year's tab disagree with that year's own tab on ${hours.differences.length} day(s) (${d}). Chloe uses the year tab that matches the dates.`);
   }
   p(
     `- **Hours**: internal staff notes are never read to callers: the whole "HOW ADJUSTED IN RF" column${hours.internalNotes ? `, and ${hours.internalNotes} booking remark(s) in the NOTES column (for example "party after hours already booked")` : ''}. Holiday names, school-holiday markers and track notes ("Penrite and Rookie tracks open at 5pm") are kept.`,

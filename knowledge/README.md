@@ -17,6 +17,13 @@ The previous hand-written CSV knowledge base is kept in `archive/knowledge-v1-cs
 a failed download or data that does not validate keeps the last good version and is logged. So when
 LeMans fills in the 2027 tab with real 2027 dates, Chloe starts quoting 2027 hours within the hour.
 
+Today that tab is a copy of the 2026 tab (2026 dates), so Chloe tells callers 2027 hours are not
+published yet. A year tab is read row by row: rows dated in another year are ignored (and compared with
+that year's tab in `REVIEW.md`), and a row whose DAY names a different weekday from its date is never
+quoted. If most rows have the wrong weekday (dates changed over copied rows, which would put Friday
+hours on Saturdays), the whole tab waits until the days and hours are filled in. LeMans can fill 2027
+a month at a time; the tests in `backend/test/knowledge.test.ts` cover each of these cases.
+
 **Questions and answers are synced by a person**, because new answers are reviewed and need
 phrasings and vectors:
 

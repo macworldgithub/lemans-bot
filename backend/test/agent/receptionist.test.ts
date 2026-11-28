@@ -116,6 +116,15 @@ describe('LeMans receptionist', { timeout: 120_000 }, () => {
     await ask('Are you open this Monday?', 'Says the venue is closed on Monday (26 October). Does not give opening hours for that Monday.');
   });
 
+  it('says 2027 hours are not published yet instead of guessing them', async () => {
+    // LeMans's 2027 tab still holds 2026 dates, so the calendar has no 2027 days.
+    await ask(
+      'Are you open on Saturday the 9th of January 2027?',
+      'Says the opening hours for that January 2027 date are not published or confirmed yet. ' +
+        'Does not state an opening or closing time for that day, not even usual Saturday hours. May suggest checking the website closer to the date.',
+    );
+  });
+
   it('gives the arrival rule from the client answers, not the old 45 minutes', async () => {
     await ask(
       'How early do we need to get there before our go-kart race?',

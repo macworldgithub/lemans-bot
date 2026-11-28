@@ -909,7 +909,7 @@
     { "topic": "Zero Latency VR prices", "detail": "Row 61 only says prices vary by peak and off-peak." },
     { "topic": "Party packages", "detail": "What each kids and teen party package includes (food, host, table, arcade time) and costs." },
     { "topic": "Bookings office hours", "detail": "When the phone team is available (the old knowledge base said 9am daily)." },
-    { "topic": "2027 opening hours", "detail": "The '2027' tab still holds 2026 dates, so Chloe has no 2027 hours yet and says she can't confirm them." },
+    { "topic": "2027 opening hours", "detail": "The '2027' tab is a copy of the 2026 tab: its DATE and DAY columns still hold 2026 dates, so Chloe has no 2027 hours yet and tells callers they are not published. To add them, change each row's DATE to its 2027 date, its DAY to that date's weekday, and its hours to the 2027 hours. Chloe picks the tab up within the hour, a month at a time if you like: rows still dated 2026 are ignored, and so is any row whose DAY does not match its date. That copy was also made before December 2026 was settled; it differs from the 2026 tab on 1, 7, 8 and 26 December 2026 (see above), and Chloe follows the 2026 tab for those days." },
     { "topic": "Unanswered venue questions", "detail": "Bathroom location, dogs, buying medals, membership or VIP pricing, seeing and hearing other VR players, why the karts are slow, why Le Mans is cashless." },
     { "topic": "Corporate numbers", "detail": "No minimum or maximum group size for corporate events; Chloe gives the general 'depends on activities' answers." },
     { "topic": "Laser tag 'whole pass' deal", "detail": "Row 62 mentions a 'whole pass deal' (unlimited laser tag 6pm to 9pm). Please confirm the name." },

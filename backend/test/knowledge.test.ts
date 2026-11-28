@@ -130,6 +130,81 @@ describe('knowledge build', () => {
     expect(fixed.faq.entries.find((e) => e.q === 'How old for super karts?')).toMatchObject({ a: '18.', status: 'client' });
     expect(fixed.warnings.some((w) => w.includes('realignment of rows 2-3 no longer applies'))).toBe(true);
   });
+
+  describe('2027 hours, once LeMans fills in the 2027 tab', () => {
+    // Today the "2027" tab is a copy of the 2026 tab (2026 dates). These are the ways it can be filled in.
+    const now = new Date('2026-11-28T03:00:00Z');
+    const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const datesOf = (year: number) => {
+      const out: string[] = [];
+      for (let d = new Date(Date.UTC(year, 0, 1)); d.getUTCFullYear() === year; d.setUTCDate(d.getUTCDate() + 1)) out.push(d.toISOString().slice(0, 10));
+      return out;
+    };
+    const row2027 = (date: string) => {
+      const day = DAYS[new Date(`${date}T12:00:00Z`).getUTCDay()];
+      if (date === '2027-01-01') return `${date},${day},CLOSED,NEW YEARS DAY`;
+      return `${date},${day},${day === 'Sat' || day === 'Sun' ? '10AM - 11PM' : '12PM - 10PM'}`;
+    };
+    const header = 'DATE,DAY,OPERATING HOURS,NOTES,HOW ADJUSTED IN RF';
+    const withTab2027 = (csv: string) => {
+      const dir = tempDir();
+      cpSync(KNOWLEDGE_DIR, dir, { recursive: true });
+      writeFileSync(path.join(dir, 'source', 'hours', '2027.csv'), csv);
+      return dir;
+    };
+    const copied2026 = () => readFileSync(path.join(KNOWLEDGE_DIR, 'source', 'hours', '2027.csv'), 'utf8').trimEnd().split('\n').slice(1);
+
+    it('is not used while the tab still holds 2026 dates', () => {
+      const r = buildKnowledge(withTab2027([header, ...copied2026()].join('\n')), { now });
+      expect(r.hours.coverage.end).toBe('2026-12-31');
+      expect(r.hours.tabs.find((t) => t.name === '2027')).toMatchObject({ used: false, reason: expect.stringContaining('copy of the 2026 tab') });
+    });
+
+    it('are quoted for any 2027 date when every row has its 2027 date, weekday and hours', () => {
+      const dir = withTab2027([header, ...datesOf(2027).map(row2027)].join('\n'));
+      const r = buildKnowledge(dir, { now });
+      expect(r.warnings).toEqual([]);
+      expect(r.hours.coverage).toEqual({ start: '2026-01-01', end: '2027-12-31' });
+      expect(r.hours.days.find((d) => d.date === '2027-01-01')).toMatchObject({ closed: true, label: "New Year's Day" });
+      expect(r.hours.days.find((d) => d.date === '2027-01-02')).toMatchObject({ closed: false, opens: '10:00', closes: '23:00' });
+      // The 2026 tab still answers for 2026, and the agent reads both years from the same calendar.
+      expect(r.hours.days.find((d) => d.date === '2026-12-26')).toMatchObject({ opens: '11:00', closes: '21:00' });
+      const kb = KnowledgeBase.load(dir);
+      expect(kb.lookupHours('2027-01-02', now)).toMatchObject({ status: 'current', opens: '10:00', closes: '23:00' });
+      expect(kb.hoursFor('Are you open on the 2nd of January 2027?', now)).toBe('Opening hours: Saturday 2 January 2027: 10am to 11pm.');
+    });
+
+    it('are refused when the dates were changed but the weekdays and hours were left as copied', () => {
+      // 2026 rows with only the year changed: every weekday is off by one, so the hours would be too.
+      const shifted = copied2026().map((line) => line.replace(/^2026-/, '2027-'));
+      const dir = withTab2027([header, ...shifted].join('\n'));
+      const r = buildKnowledge(dir, { now });
+      expect(r.hours.coverage.end).toBe('2026-12-31');
+      expect(r.hours.tabs.find((t) => t.name === '2027')).toMatchObject({ used: false, reason: expect.stringContaining('DAY column') });
+      expect(readFileSync(path.join(dir, 'REVIEW.md'), 'utf8')).toContain('names a different weekday from the date');
+    });
+
+    it('can be filled a month at a time: finished rows count, rows still dated 2026 are ignored', () => {
+      const january = datesOf(2027).filter((d) => d.startsWith('2027-01')).map(row2027);
+      const rest = copied2026().filter((line) => !line.startsWith('2026-01'));
+      const dir = withTab2027([header, ...january, ...rest].join('\n'));
+      const r = buildKnowledge(dir, { now });
+      expect(r.hours.coverage.end).toBe('2027-01-31');
+      expect(r.hours.tabs.find((t) => t.name === '2027')).toMatchObject({ used: true, reason: expect.stringContaining('rows dated in another year ignored') });
+      const kb = KnowledgeBase.load(dir);
+      expect(kb.lookupHours('2027-02-06', now).status).toBe('unknown');
+      // The December 2026 rows left in the copy still disagree with the 2026 tab, and the review says so.
+      expect(readFileSync(path.join(dir, 'REVIEW.md'), 'utf8')).toContain('2026-12-26: "2027" tab says CLOSED, "2026" tab says 11:00-21:00');
+    });
+
+    it('skips a single row whose weekday does not match its date, with a warning', () => {
+      const rows = datesOf(2027).map(row2027);
+      rows[2] = rows[2].replace(',Sun,', ',Mon,'); // 3 January 2027 is a Sunday
+      const r = buildKnowledge(withTab2027([header, ...rows].join('\n')), { now });
+      expect(r.hours.days.some((d) => d.date === '2027-01-03')).toBe(false);
+      expect(r.warnings).toEqual(['Hours 2027-01-03: DAY says "Mon" but the date is a sun; Chloe will not quote that day.']);
+    });
+  });
 });
 
 describe('compiled knowledge base', () => {

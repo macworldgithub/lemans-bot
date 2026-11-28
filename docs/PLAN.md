@@ -90,7 +90,9 @@ OpenAI first-token time is mostly network distance from this laptop (TLS handsha
       policy-checked transfer itself when the back office stays quiet (`transfer-promise.ts`); with it, 7 of 7
       corporate calls reached a transfer (4 of them through the guard) and it never fired in other scenarios
 - [x] Opening hours and menu re-synced hourly by the API (`KB_AUTO_SYNC_MINUTES`); 2027 hours appear
-      automatically once LeMans fills the 2027 tab with 2027 dates
+      automatically once LeMans fills the 2027 tab with 2027 dates (tested, also a month at a time). Rows
+      whose DAY names a different weekday from the date are never quoted, so dates changed over copied
+      rows cannot put Friday hours on Saturdays. Today the tab still holds 2026 dates (`knowledge/REVIEW.md`)
 
 ## To do
 
