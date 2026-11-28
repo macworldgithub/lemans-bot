@@ -80,10 +80,15 @@ OpenAI first-token time is mostly network distance from this laptop (TLS handsha
 - [x] Eval: 842 independently written caller lines; right answer shown 89.2% (92.3% counting equivalent
       answers, judged by gpt-4.1), small talk 100% clean; keyword-only fallback 45.3%
 - [x] Prompt 7,400 → 2,394 tokens (cascade) and 7,425 → 2,493 (GPT-Live), plus a ~120-token note per turn
+- [x] Answer quality vs the old system on 162 caller questions, judged against LeMans's own answers:
+      gives the client's answer 26.5% → 94.4%, contradicts it 28.4% → 1.2% (`knowledge/eval/compare-v1-v2.md`)
 - [x] Agent behaviour tests: 20/20 (the previous suite was 10/12: hours and the after-hours callback failed)
-- [x] Real voice calls on GPT-Live (`npm run test:e2e`, local stack): hours, monitor, silence, kids party
-      price, pregnant caller, callback lead and barge-in pass; corporate passed 3 of 4 runs (the failing run
-      promised a transfer without delegating it, a GPT-Live behaviour with no guard yet)
+- [x] Real voice calls on GPT-Live (`npm run test:e2e`, local stack): all 8 pass (hours, monitor, silence,
+      kids party price, corporate, pregnant caller, callback lead, barge-in)
+- [x] Transfer guard for GPT-Live: in 7 of 15 corporate test calls the voice model agreed to put the caller
+      through ("Sure, one moment.") but never delegated the transfer. The agent now runs the same
+      policy-checked transfer itself when the back office stays quiet (`transfer-promise.ts`); with it, 7 of 7
+      corporate calls reached a transfer (4 of them through the guard) and it never fired in other scenarios
 - [x] Opening hours and menu re-synced hourly by the API (`KB_AUTO_SYNC_MINUTES`); 2027 hours appear
       automatically once LeMans fills the 2027 tab with 2027 dates
 

@@ -227,49 +227,54 @@ export const transferCall = llm.tool({
     department: z.enum(['reservations', 'corporate', 'duty_manager']),
     reason: z.string().describe('One sentence summary of what the caller needs, for the staff member'),
   }),
-  execute: async ({ department, reason }, { ctx }) => {
-    const userData = ctx.userData as CallUserData;
-    const { services } = userData;
-    const state = getState(userData);
-
-    const decision = evaluatePolicy(state, { type: 'transfer', department, reason });
-    if (!decision.allowed) {
-      return `Policy notice: Transfer not permitted: ${decision.reason}. Direct the caller to book online at lemansgokarts.com.au.`;
-    }
-
-    const transferCheck = startTransfer(state, department);
-    if (!transferCheck.allowed) {
-      return `Transfer not permitted: ${transferCheck.reason}.`;
-    }
-
-    const who = DEPARTMENT_LABEL[department];
-    try {
-      const outcome = await services.transfer(department, reason);
-      finishTransfer(state, outcome.status);
-      switch (outcome.status) {
-        case 'transferred':
-          return `The call is being transferred to ${who}. Do not say anything else.`;
-        case 'web-demo':
-          return (
-            `This is a web demo, so a live transfer is not possible. Tell the caller that on a real call you would now ` +
-            `put them through to ${who}, and offer to take their details for a callback instead.`
-          );
-        case 'unavailable':
-          return `There is no line for ${who} available right now. Apologise and offer to take their details for a callback.`;
-        case 'failed':
-          return `The transfer to ${who} did not connect. Apologise and offer to take their details for a callback.`;
-        case 'unknown':
-          return (
-            `The transfer request to ${who} was sent, but the result is unknown. ` +
-            `Do not redial or say a person answered. Apologise and offer to take their details for a callback.`
-          );
-      }
-    } catch (err) {
-      finishTransfer(state, 'failed');
-      throw err;
-    }
-  },
+  execute: async ({ department, reason }, { ctx }) => performTransfer(ctx.userData as CallUserData, department, reason),
 });
+
+/**
+ * The transfer itself, shared by the transfer_call tool and the worker's GPT-Live guard: policy
+ * check, one transfer per call, then what the agent should tell the caller about the outcome.
+ */
+export async function performTransfer(userData: CallUserData, department: Department, reason: string): Promise<string> {
+  const { services } = userData;
+  const state = getState(userData);
+
+  const decision = evaluatePolicy(state, { type: 'transfer', department, reason });
+  if (!decision.allowed) {
+    return `Policy notice: Transfer not permitted: ${decision.reason}. Direct the caller to book online at lemansgokarts.com.au.`;
+  }
+
+  const transferCheck = startTransfer(state, department);
+  if (!transferCheck.allowed) {
+    return `Transfer not permitted: ${transferCheck.reason}.`;
+  }
+
+  const who = DEPARTMENT_LABEL[department];
+  try {
+    const outcome = await services.transfer(department, reason);
+    finishTransfer(state, outcome.status);
+    switch (outcome.status) {
+      case 'transferred':
+        return `The call is being transferred to ${who}. Do not say anything else.`;
+      case 'web-demo':
+        return (
+          `This is a web demo, so a live transfer is not possible. Tell the caller that on a real call you would now ` +
+          `put them through to ${who}, and offer to take their details for a callback instead.`
+        );
+      case 'unavailable':
+        return `There is no line for ${who} available right now. Apologise and offer to take their details for a callback.`;
+      case 'failed':
+        return `The transfer to ${who} did not connect. Apologise and offer to take their details for a callback.`;
+      case 'unknown':
+        return (
+          `The transfer request to ${who} was sent, but the result is unknown. ` +
+          `Do not redial or say a person answered. Apologise and offer to take their details for a callback.`
+        );
+    }
+  } catch (err) {
+    finishTransfer(state, 'failed');
+    throw err;
+  }
+}
 
 export const endCall = llm.tool({
   name: 'end_call',

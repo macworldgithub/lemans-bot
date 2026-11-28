@@ -31,8 +31,8 @@ export interface PolicyDecision {
     | 'unknown_recovery';
 }
 
-const CASUAL_PATTERNS = /\b(casual|go-?kart|laser|vr|virtual reality|mini-?golf|general visit|arrive and drive|practice)\b/i;
-const EVENT_PATTERNS = /\b(kids party|teen party|birthday|party|corporate|bucks|hens|function|team-?building|event)\b/i;
+const CASUAL_PATTERNS = /\b(casual|go[- ]?karts?|karting|laser|vr|virtual reality|mini[- ]?golf|general visit|arrive and drive|practice)\b/i;
+const EVENT_PATTERNS = /\b(kids party|teen party|birthdays?|part(y|ies)|corporate|bucks|hens|functions?|team[- ]?building|events?)\b/i;
 const EXISTING_BOOKING_PATTERNS = /\b(change|cancel|existing|reschedule|already booked|confirmation)\b/i;
 const COMPLAINT_PATTERNS = /\b(complaint|refund|manager|dispute|issue|unhappy)\b/i;
 const SAFETY_PATTERNS = /\b(injury|incident|safety|accident|pregnant|first aid|emergency)\b/i;

@@ -88,11 +88,13 @@ test.describe('barge-in', () => {
     const lines = await runCall(page, request);
     // Chloe starts a long overview of every activity; the caller cuts in. Her reply to the first
     // question must be cut short: flagged as interrupted (cascade) or only a sentence or two
-    // long (GPT-Live transcribes only what was played and does not flag it).
-    const first = lines.findIndex((l) => l.role === 'user' && /activities/i.test(l.text));
+    // long (GPT-Live transcribes only what was played and does not flag it). The first caller line is
+    // that question, however it was transcribed ("all of your activities" once came out as "everything").
+    const first = lines.findIndex((l) => l.role === 'user');
     const reply = lines.slice(first + 1).find((l) => l.role === 'bot');
     expect(reply?.interrupted || (reply?.text.split(/\s+/).length ?? 99) <= 20).toBe(true);
-    // Go-kart minimum age is in the knowledge base; any age figure counts as answering.
-    expect(botText(lines)).toMatch(/\b(\d{1,2}|sixteen|eighteen)\b[ -]*(\+|plus|years?|or older|cm)/i);
+    // Go-kart minimum age is in the knowledge base; any age or height figure counts as answering
+    // ("8 years", "18 and over", "at least 120 centimetres").
+    expect(botText(lines)).toMatch(/\b(\d{1,3}|sixteen|eighteen)\b[ -]*(\+|plus|years?|or older|and (over|older|up)|cm|centimet(re|er)s?)/i);
   });
 });

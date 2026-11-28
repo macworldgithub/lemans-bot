@@ -93,6 +93,21 @@ The vectors cover each question, its 5 everyday phrasings and 3 concrete ones (7
 The concrete phrasings ("can the kids do go karts and laser tag at the same party") raised "shown" from 86.7% to
 89.2%; also embedding the answers was tried and did not help.
 
+### Old vs new answers, judged against LeMans's own answers
+
+162 of the caller questions were answered by both the old prompt (all CSV sheets pasted in) and the new one
+(fact card + note), with `gpt-4.1-mini`; `gpt-4.1` scored each reply against LeMans's answer to that question.
+Full report with examples: [eval/compare-v1-v2.md](eval/compare-v1-v2.md).
+
+| | Old | New |
+|---|---|---|
+| Reply gives LeMans's answer | 26.5% | 94.4% |
+| Reply contradicts LeMans's answer | 28.4% | 1.2% |
+| Generic deflection ("check the website") | 5.6% | 0% |
+
+For example, asked whether a five-year-old can ride in a two-seater, the old bot said the karts are
+single-seaters only; the new one describes the petrol and electric twin karts (passenger over 4, driver over 18).
+
 In real GPT-Live voice calls (`npm run test:e2e`), Chloe answered from these notes: today's hours from
 the calendar ("Saturday the 28th, open from 10 in the morning until 11 at night"), the realigned kart ages,
 the client's party deposit rule without inventing a price, and the pregnancy rule in the client's words.

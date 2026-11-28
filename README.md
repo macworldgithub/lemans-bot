@@ -132,7 +132,7 @@ GPT-Live is newer and less predictable than the other two pipelines, so the agen
 | Voice model cannot see tools | Separate voice and backend instructions (`buildLiveInstructions` in `prompt.ts`) |
 | Voice instructions cannot change after the call starts | Le Mans's matching answers, hours and menu items are appended as silent notes while the caller is still talking (`knowledge note added` in the log); the back office answers "look up" delegations with `search_knowledge` |
 | Caller transcript sometimes drops words ("open on Saturday" → "open") | Knowledge notes also use earlier lines; the voice model hears the audio itself |
-| Sometimes says "I'll put you through" without delegating the transfer (1 of 4 corporate test calls on 2026-11-28) | Not guarded yet; a check like the hang-up guard could ask it to delegate |
+| Sometimes agrees to put the caller through ("Sure, one moment.") without delegating the transfer, and the line goes quiet (7 of 15 corporate test calls on 2026-11-28) | When Chloe says she is putting the caller through, or the caller asked for a transfer and she simply agreed, and the back office has not called `transfer_call` once it goes quiet, the agent runs the same policy-checked transfer itself (`transfer-promise.ts`; `transfer promised but not delegated` in the log). With the guard, 7 of 7 corporate calls reached a transfer |
 | Cannot run text-only tests | Behaviour is tested with real voice calls (`npm run test:e2e`) |
 
 Delegations and the tools they ran are logged by the agent (`GPT-Live delegated`, `tool ran`).

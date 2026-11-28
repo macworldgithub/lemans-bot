@@ -11,8 +11,8 @@ test('caller asks the Saturday hours, Chloe answers, then hangs up on goodbye', 
   await expect(page.getByText(/(virtual assistant|I'm Chloe)/i).first()).toBeVisible({ timeout: 30_000 });
 
   // The fake microphone asks "What time are you open on Saturday?" ~15 s in. GPT-Live's caller
-  // transcript sometimes drops the last words, so match the start of the question.
-  await expect(page.getByText(/time are you open/i)).toBeVisible({ timeout: 40_000 });
+  // transcript sometimes drops the last words or splits the question in two, so match its start.
+  await expect(page.getByText(/time are you/i).first()).toBeVisible({ timeout: 40_000 });
 
   // Answer comes from the client's opening-hours calendar: Saturdays in 2026 are 10am – 11pm.
   await expect(page.getByText(/(10|ten)\b.*(11|eleven)/i)).toBeVisible({ timeout: 30_000 });
@@ -21,7 +21,7 @@ test('caller asks the Saturday hours, Chloe answers, then hangs up on goodbye', 
   const { calls } = await (await request.get('/api/calls')).json();
   const call = calls[0];
   expect(call.source).toBe('web');
-  expect(call.lines.some((l: { role: string; text: string }) => l.role === 'user' && /time are you open/i.test(l.text))).toBe(true);
+  expect(call.lines.some((l: { role: string; text: string }) => l.role === 'user' && /time are you/i.test(l.text))).toBe(true);
 
   // Caller says goodbye ~14 s later; Chloe says bye and ends the call herself (end_call tool).
   await expect(page.getByText('Call ended')).toBeVisible({ timeout: 45_000 });

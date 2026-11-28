@@ -9,7 +9,7 @@ test('monitor shows recent calls with transcripts', async ({ page }) => {
   await expect(latest).toBeVisible();
   await latest.click();
 
-  await expect(page.getByText(/time are you open/i).first()).toBeVisible();
+  await expect(page.getByText(/time are you/i).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download' })).toBeEnabled();
   await page.screenshot({ path: 'test-results/monitor.png', fullPage: true });
 });

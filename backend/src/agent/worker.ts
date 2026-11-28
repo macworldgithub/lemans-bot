@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 
-import { cli, defineAgent, log, ServerOptions, voice, type JobContext, type JobProcess, type VAD } from '@livekit/agents';
+import { cli, defineAgent, log, ServerOptions, voice, type JobContext, type JobProcess, type llm, type VAD } from '@livekit/agents';
 import type * as openai from '@livekit/agents-plugin-openai';
 import * as silero from '@livekit/agents-plugin-silero';
 import { ParticipantKind, type RemoteParticipant } from '@livekit/rtc-node';
@@ -15,11 +15,12 @@ import { createClosingJudge } from './closing.js';
 import { buildSessionOptions } from './pipeline.js';
 import { buildInstructions, buildLiveInstructions } from './prompt.js';
 import { createKnowledgeProvider, Receptionist, takeSmsConsent } from './receptionist.js';
+import { promisedDepartment, promisesTransfer, transferReason } from './transfer-promise.js';
 import { EventReporter } from './reporter.js';
 import { bindResponseGuard, ResponseGuard } from './response-guard.js';
 import { aiMayCloseRoom, createCallState, recordCallerTurn, setCallOwnership } from './state.js';
 import { resolveTransferTarget, toTelUri } from './transfer.js';
-import type { CallServices, CallUserData } from './tools.js';
+import { performTransfer, type CallServices, type CallUserData } from './tools.js';
 
 /** A slow answer is not evidence that information is unknown. */
 const WAITING_TEXT = 'One moment while I check that.';
@@ -58,6 +59,16 @@ const embedder = new Embedder({ apiKey: config.OPENAI_API_KEY });
 const EMBED_TIMEOUT_REPLY_MS = 450;
 /** GPT-Live notes are built while the caller is still talking, so they can wait a little longer. */
 const EMBED_TIMEOUT_NOTE_MS = 1200;
+/** GPT-Live: after Chloe commits to a transfer, how long the back office has to call transfer_call. */
+const TRANSFER_PROMISE_GRACE_MS = 3_000;
+/** A transfer_call this long before she started speaking counts too (she may delegate first). */
+const TRANSFER_PROMISE_LOOKBACK_MS = 3_000;
+/** While the back office is still busy, keep waiting until it has been quiet this long... */
+const BACKEND_QUIET_MS = 2_500;
+/** ...but never longer than this after her reply. */
+const TRANSFER_PROMISE_MAX_WAIT_MS = 12_000;
+const AFTER_HOURS_TRANSFER =
+  'The venue is closed right now, so no one can take a transfer. Apologise and offer to take their name and phone number for a callback.';
 
 export default defineAgent({
   // Only GPT-Live needs a VAD in the session (for barge-in); load it once per process.
@@ -398,7 +409,8 @@ export default defineAgent({
       if (item.type !== 'message') return;
       const text = item.textContent ?? '';
       if (item.role === 'user') {
-        userTurnText = `${userTurnText} ${text}`.trim();
+        // GPT-Live commits a sentence in pieces, often with their own spaces: keep one between words.
+        userTurnText = `${userTurnText} ${text}`.replace(/\s+/g, ' ').trim();
         lastCallerLine = userTurnText;
         userFinals = '';
         recordCallerTurn(state, item.id);
@@ -596,19 +608,77 @@ export default defineAgent({
           .then(() => addNotes(ev.transcript, ev.isFinal))
           .catch((err) => logger.warn({ err: String(err) }, 'knowledge note failed'));
       });
+
+      // GPT-Live sometimes agrees to put the caller through ("Sure, one moment.") without delegating
+      // the transfer, and the line goes quiet. When Chloe commits to a transfer and the back office has
+      // not called transfer_call by the time it goes quiet, run the same transfer the tool would
+      // (policy checks included) and have Chloe say how it went.
+      let lastBackendAt = 0;
+      let lastTransferCallAt = 0;
+      let promiseTimer: NodeJS.Timeout | undefined;
+      const watchTransferPromise = (item: llm.ChatMessage, history: ConversationTurn[]) => {
+        const reply = item.textContent ?? '';
+        // A line the caller cut off is no promise: they may have changed their mind.
+        if (item.interrupted || !promisesTransfer(reply, history)) return;
+        // Chloe's lines arrive after playout, so the window opens shortly before she started speaking.
+        const spokeAt = item.metrics?.startedSpeakingAt ? item.metrics.startedSpeakingAt * 1000 : item.createdAt;
+        const since = Math.min(spokeAt, Date.now()) - TRANSFER_PROMISE_LOOKBACK_MS;
+        const promisedAt = Date.now();
+        const department = promisedDepartment(reply, history, state);
+        const reason = transferReason(history);
+        const check = () => {
+          const inProgress = !['idle', 'failed', 'unavailable'].includes(state.transferStatus);
+          if (ended || inProgress || lastTransferCallAt >= since) return;
+          const now = Date.now();
+          if (now - lastBackendAt < BACKEND_QUIET_MS && now - promisedAt < TRANSFER_PROMISE_MAX_WAIT_MS) {
+            promiseTimer = setTimeout(check, 500);
+            return;
+          }
+          if (!kb.calendar.status(new Date()).open) {
+            // After hours nobody can take the call: the rule is a callback, not a transfer.
+            logger.warn({ department, reply }, 'transfer promised after hours: offering a callback');
+            session.generateReply({ instructions: AFTER_HOURS_TRANSFER });
+            return;
+          }
+          logger.warn({ department, reply }, 'transfer promised but not delegated: transferring');
+          void performTransfer({ services, state }, department, reason)
+            .catch(() => 'The transfer did not connect. Apologise and offer to take their details for a callback.')
+            .then((outcome) => {
+              // After a real transfer the caller is with staff; otherwise Chloe explains and offers a callback.
+              if (!ended && state.transferStatus !== 'transferred') session.generateReply({ instructions: outcome });
+            });
+        };
+        clearTimeout(promiseTimer);
+        promiseTimer = setTimeout(check, TRANSFER_PROMISE_GRACE_MS);
+      };
+
+      // Who said what, in order: the caller's words since Chloe last spoke make one turn.
+      const history: ConversationTurn[] = [];
       session.on(voice.AgentSessionEventTypes.ConversationItemAdded, (ev) => {
         if (ev.item.type !== 'message' || !ev.item.textContent) return;
         if (ev.item.role === 'user') turnSoFar = `${turnSoFar} ${ev.item.textContent}`.trim();
-        else if (ev.item.role === 'assistant' && turnSoFar) {
-          callerTurns.push(turnSoFar);
-          turnSoFar = '';
-          lastLine = '';
+        else if (ev.item.role === 'assistant') {
+          if (turnSoFar) {
+            callerTurns.push(turnSoFar);
+            history.push({ role: 'user', text: turnSoFar });
+            turnSoFar = '';
+            lastLine = '';
+          }
+          watchTransferPromise(ev.item, history);
+          history.push({ role: 'assistant', text: ev.item.textContent });
         }
       });
+
       duplex.on('openai_server_event_received', (ev) => {
-        if (ev.type === 'session.delegation.created') logger.info({ delegation: ev.delegation?.id }, 'GPT-Live delegated');
-        if (ev.type !== 'response.event' || ev.event?.type !== 'response.output_item.done') return;
+        if (ev.type === 'session.delegation.created') {
+          lastBackendAt = Date.now();
+          logger.info({ delegation: ev.delegation?.id }, 'GPT-Live delegated');
+        }
+        if (ev.type !== 'response.event') return;
+        lastBackendAt = Date.now();
+        if (ev.event?.type !== 'response.output_item.done') return;
         const item = (ev.event as { item?: BackendItem }).item;
+        if (item?.type === 'function_call' && item.name === 'transfer_call') lastTransferCallAt = Date.now();
         logger.info({ delegation: ev.delegation_id, kind: item?.type, tool: item?.name }, 'GPT-Live backend output');
       });
     }

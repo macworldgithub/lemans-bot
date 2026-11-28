@@ -125,4 +125,28 @@ describe('Policy evaluation', () => {
     });
     expect(wrongSafetyDept.allowed).toBe(false);
   });
+
+  it('reads activity words written with a space or in the plural', () => {
+    const state = createCallState({ callId: 'call-7' });
+    const teamBuilding = evaluatePolicy(state, {
+      type: 'transfer',
+      department: 'corporate',
+      reason: 'Team building day for 40 staff',
+    });
+    expect(teamBuilding.allowed).toBe(true);
+
+    const karts = evaluatePolicy(state, {
+      type: 'transfer',
+      department: 'reservations',
+      reason: 'Wants go karts and mini golf for six tonight',
+    });
+    expect(karts.recommendedAction).toBe('direct_to_website');
+
+    const parties = evaluatePolicy(state, {
+      type: 'transfer',
+      department: 'reservations',
+      reason: 'Asking about birthday parties',
+    });
+    expect(parties.allowed).toBe(true);
+  });
 });
