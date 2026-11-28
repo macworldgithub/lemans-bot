@@ -1,6 +1,7 @@
 import { llm } from '@livekit/agents';
 import { z } from 'zod';
 
+import { spokenTime } from '../knowledge/calendar.js';
 import type { Department, LeadInfo } from '../shared/events.js';
 import { normalizeAustralianMobile } from '../messaging/service.js';
 import type { ConsentReference, ReviewReceipt } from '../messaging/schema.js';
@@ -39,7 +40,18 @@ export interface CallServices {
     closes?: string;
     closesNextDay?: boolean;
     isOpenNow?: boolean;
+    /** Public holiday or event name for that day. */
+    label?: string;
+    /** Public note for that day, such as track opening times. */
+    note?: string;
   }>;
+  /** Le Mans's approved answers (plus hours or menu details) for a caller's question. */
+  searchKnowledge?(question: string): Promise<string>;
+  /**
+   * save_lead refuses until the agent has said the mobile number back (text pipelines, where the
+   * agent's words are in the history as soon as they are generated).
+   */
+  requireLeadReadback?: boolean;
   prepareLinkSms?(params: { purpose: 'booking' | 'maps'; phone: string; version: number }): Promise<{
     draftId: string;
     recipient: string;
@@ -66,6 +78,40 @@ function getState(userData: CallUserData): CallState {
     userData.state = createCallState({ callId: userData.services.callId, channel: 'web' });
   }
   return userData.state;
+}
+
+const DIGIT_WORDS: Record<string, string> = {
+  zero: '0', oh: '0', o: '0', nought: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9',
+};
+
+/** Runs of digits in text, reading spoken forms too ("oh four one two", "double four"). */
+export function spokenDigitRuns(text: string): string[] {
+  const words = text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ');
+  const runs: string[] = [];
+  let run = '';
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    const next = DIGIT_WORDS[words[i + 1] ?? ''];
+    if (/^\d+$/.test(w)) run += w;
+    else if ((w === 'double' || w === 'triple') && next) {
+      run += next.repeat(w === 'double' ? 2 : 3);
+      i++;
+    } else if (DIGIT_WORDS[w] !== undefined) run += DIGIT_WORDS[w];
+    else if (run) {
+      runs.push(run);
+      run = '';
+    }
+  }
+  if (run) runs.push(run);
+  return runs;
+}
+
+/** Whether the agent has said this phone number back to the caller. */
+export function numberWasReadBack(agentLines: string[], phone: string): boolean {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 8) return true;
+  const tail = digits.slice(-9); // 0412345678 and +61412345678 share the last nine digits
+  return agentLines.some((line) => spokenDigitRuns(line).some((run) => run.includes(tail)));
 }
 
 const DEPARTMENT_LABEL: Record<Department, string> = {
@@ -147,6 +193,16 @@ export const saveLead = llm.tool({
       return `Policy notice: Callback lead not permitted: ${decision.reason}. Direct the caller to online booking at lemansgokarts.com.au or the website.`;
     }
 
+    // A wrong callback number loses the lead, so the number must be read back and confirmed first.
+    if (services.requireLeadReadback && args.phone) {
+      const agentLines = ctx.session.history.items.flatMap((item) =>
+        item.type === 'message' && item.role === 'assistant' && item.textContent ? [item.textContent] : [],
+      );
+      if (!numberWasReadBack(agentLines, args.phone)) {
+        return 'Not saved yet. Read the mobile number back to the caller in groups and ask them to confirm it. Call save_lead again once they confirm.';
+      }
+    }
+
     // Stable per request version, so an HTTP retry replaces the same record instead of duplicating it.
     const operationId = `lead-v${state.requestVersion}`;
     try {
@@ -154,7 +210,7 @@ export const saveLead = llm.tool({
       return 'Lead saved. Tell the caller the team will call them back.';
     } catch (_err) {
       throw new llm.ToolError(
-        'Could not save the details. Apologise and give them the email info@lemansgokarts.com.au.',
+        'Could not save the details. Apologise and give them the email customerservice@lemansgokarts.com.au.',
       );
     }
   },
@@ -251,13 +307,32 @@ export const lookupHours = llm.tool({
     }
     const result = await userData.services.lookupHours({ date, schedule });
     if (result.status !== 'current') {
-      return `Hours for ${schedule} on ${result.date} are unconfirmed. Direct the caller to check lemansentertainment.com.au.`;
+      return `Hours for ${schedule} on ${result.date} are unconfirmed (none published for that date yet). Say you can't confirm them and direct the caller to lemansentertainment.com.au.`;
     }
+    const day = [result.label, result.note].filter(Boolean).join('; ');
+    const extra = day ? ` (${day})` : '';
     if (result.closed) {
-      return `On ${result.date}, the ${schedule} is closed.`;
+      return `On ${result.date}, the ${schedule} is closed${extra}.`;
     }
-    const nextDay = result.closesNextDay ? ' (closing early the following morning)' : '';
-    return `On ${result.date}, the ${schedule} opens at ${result.opens} and closes at ${result.closes}${nextDay}.`;
+    const nextDay = result.closesNextDay ? ' (past midnight)' : '';
+    const now = result.isOpenNow === undefined ? '' : result.isOpenNow ? ' It is open right now.' : ' It is not open right now.';
+    return `On ${result.date}, the ${schedule} opens at ${spokenTime(result.opens!)} and closes at ${spokenTime(result.closes!)}${nextDay}${extra}.${now}`;
+  },
+});
+
+export const searchKnowledge = llm.tool({
+  name: 'search_knowledge',
+  description:
+    "Look up Le Mans's approved answers for a caller's question (activities, ages, prices, policies, parties, " +
+    'school and corporate groups, the driver academy, payments, vouchers, food menu, opening hours). ' +
+    'Use it when the answers already in your context do not cover the question. Pass the question in the caller\'s words.',
+  parameters: z.object({
+    question: z.string().describe("The caller's question, in their words"),
+  }),
+  execute: async ({ question }, { ctx }) => {
+    const { services } = ctx.userData as CallUserData;
+    if (!services.searchKnowledge) return 'The knowledge search is unavailable. Say which detail you cannot confirm.';
+    return services.searchKnowledge(question);
   },
 });
 

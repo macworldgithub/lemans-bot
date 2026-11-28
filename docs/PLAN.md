@@ -8,7 +8,7 @@ Browser demo (React) ──WebRTC──────────────▶ L
                                                           │
                      Agent worker (Node, @livekit/agents) ◀┘
                        STT  Deepgram nova-3 (en-AU)
-                       LLM  OpenAI gpt-4.1-mini (knowledge base in system prompt, cached)
+                       LLM  OpenAI gpt-4.1-mini (fact card in the prompt + per-turn knowledge notes)
                        TTS  ElevenLabs Flash v2.5
                        VAD  Silero (local) · turn detector v1-mini (local)
                        tools: save_lead · transfer_call · end_call
@@ -68,6 +68,25 @@ OpenAI first-token time is mostly network distance from this laptop (TLS handsha
 - [x] Third pipeline: OpenAI GPT-Live (`AGENT_PIPELINE=live`) with greeting retry, hang-up guard,
       delegation logging; all 8 voice tests pass on cascade, realtime and GPT-Live
 
+### Knowledge base v2 — LeMans's own sheets (2026-11-28)
+- [x] Old CSV knowledge base archived in `archive/knowledge-v1-csv/`
+- [x] `npm run kb:sync` imports all three client sheets (every tab) into diffable CSV snapshots
+- [x] Reviewed curation on top of the sheets: realigned Go Karting rows, dictation and typo fixes,
+      derived answers, held contradictions; `knowledge/REVIEW.md` lists all of it for LeMans
+- [x] Opening hours from the client's day-by-day calendar (prompt shows the next 7 days; any date on request)
+- [x] Food menu with prices and dietary labels
+- [x] Hybrid retrieval (OpenAI embeddings + BM25 with venue synonyms) per caller turn, injected for cascade,
+      streamed as silent notes for GPT-Live, `search_knowledge` tool for realtime and the GPT-Live back office
+- [x] Eval: 842 independently written caller lines; right answer shown 89.2% (92.3% counting equivalent
+      answers, judged by gpt-4.1), small talk 100% clean; keyword-only fallback 45.3%
+- [x] Prompt 7,400 → 2,394 tokens (cascade) and 7,425 → 2,493 (GPT-Live), plus a ~120-token note per turn
+- [x] Agent behaviour tests: 20/20 (the previous suite was 10/12: hours and the after-hours callback failed)
+- [x] Real voice calls on GPT-Live (`npm run test:e2e`, local stack): hours, monitor, silence, kids party
+      price, pregnant caller, callback lead and barge-in pass; corporate passed 3 of 4 runs (the failing run
+      promised a transfer without delegating it, a GPT-Live behaviour with no guard yet)
+- [x] Opening hours and menu re-synced hourly by the API (`KB_AUTO_SYNC_MINUTES`); 2027 hours appear
+      automatically once LeMans fills the 2027 tab with 2027 dates
+
 ## To do
 
 ### Phase 2 — Phone line
@@ -84,5 +103,6 @@ OpenAI first-token time is mostly network distance from this laptop (TLS handsha
 - [ ] ActiveCampaign sync for leads (needs API key + list/tags — Open question Q6)
 - [ ] Call recording (Egress), alerting on agent errors
 
-## Open questions for LeMans (from knowledge base)
-Q1 Friday hours · Q2 transfer numbers · Q5 rate card · Q6 ActiveCampaign · Q9 paintball.
+## Open questions for LeMans
+Knowledge content: see `knowledge/REVIEW.md` (contradictions, unanswered questions, 2027 hours, prices).
+Integration: Q2 transfer numbers · Q6 ActiveCampaign (from the v1 list in `archive/knowledge-v1-csv/open-questions.csv`).

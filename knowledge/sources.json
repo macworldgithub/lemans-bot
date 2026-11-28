@@ -1,0 +1,18 @@
+{
+  "faq": {
+    "title": "Le Mans knowledge base (questions and answers)",
+    "sheetId": "1vu8WHuriMxeVIZuxty84RQgnaJiWUaWl_JOGVF9OxxI",
+    "url": "https://docs.google.com/spreadsheets/d/1vu8WHuriMxeVIZuxty84RQgnaJiWUaWl_JOGVF9OxxI/edit?usp=sharing"
+  },
+  "menu": {
+    "title": "Le Mans food menu",
+    "sheetId": "1DLzTBZZZU2c4M0RWf4x_Ufhzg7csLo2Z",
+    "url": "https://docs.google.com/spreadsheets/d/1DLzTBZZZU2c4M0RWf4x_Ufhzg7csLo2Z/edit?usp=sharing"
+  },
+  "hours": {
+    "title": "Le Mans opening hours calendar",
+    "sheetId": "1o3z9FZwbVIZx6ophwrLKPvHml-1NsP6Sot_fJhgNYlE",
+    "url": "https://docs.google.com/spreadsheets/d/1o3z9FZwbVIZx6ophwrLKPvHml-1NsP6Sot_fJhgNYlE/edit?usp=sharing",
+    "note": "Read only. LeMans asked that this sheet is never edited."
+  }
+}

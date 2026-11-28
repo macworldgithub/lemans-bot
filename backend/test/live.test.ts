@@ -26,7 +26,19 @@ describe('GPT-Live instructions', () => {
     expect(backend).toMatch(/save_lead/);
     expect(backend).toMatch(/end_call/);
     expect(backend).toMatch(/lookup_hours/);
-    expect(voice).toMatch(/Delegate every date-sensitive hours question/);
+    expect(backend).toMatch(/search_knowledge/);
+  });
+
+  it('answers from the knowledge notes and the calendar, delegating only what they do not cover', () => {
+    expect(voice).toContain('notes headed "Le Mans answers"');
+    expect(voice).toMatch(/delegate "look up: <the caller's question>"/);
+    expect(voice).toMatch(/Hours: answer from the opening hours below or an opening hours note/);
+    expect(voice).not.toMatch(/Delegate every date-sensitive hours question/);
+    for (const text of [voice, backend]) {
+      expect(text).toContain('phone callers are already on it');
+      expect(text).toContain('After hours: When the opening hours say the venue is closed right now');
+      expect(text).not.toMatch(/45 minutes|11-55 Waterview|info@lemans/);
+    }
   });
 
   it('answers known event information before referring the caller elsewhere', () => {

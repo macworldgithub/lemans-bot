@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { lookupHours, sendLinkSms } from '../src/agent/tools.js';
+import { lookupHours, numberWasReadBack, saveLead, sendLinkSms, spokenDigitRuns } from '../src/agent/tools.js';
 import { createCallState, createPendingDraft, recordCallerTurn } from '../src/agent/state.js';
 import { readMessageResult } from '../src/messaging/schema.js';
 
@@ -12,6 +12,31 @@ describe('tool boundaries', () => {
     expect(result).not.toContain('09:00');
     const unavailable = await runHours({}, { ctx: { userData: { services: {} } } });
     expect(unavailable).toMatch(/unconfirmed/i);
+  });
+
+  it('reads phone numbers said as digits or words', () => {
+    expect(spokenDigitRuns('Your mobile is 0412 345 678, for 12 people')).toEqual(['0412345678', '12']);
+    expect(spokenDigitRuns('Just to confirm: oh four one two, three four five, six seven eight?')).toEqual(['0412345678']);
+    expect(spokenDigitRuns('oh four double one, two three four, five six seven')).toEqual(['0411234567']);
+    expect(numberWasReadBack(['Is that 0412 345 678?'], '+61412345678')).toBe(true);
+    expect(numberWasReadBack(['Thanks Jake, I have your details.'], '0412345678')).toBe(false);
+  });
+
+  it('does not save a callback lead before the number is read back', async () => {
+    const execute = (saveLead as unknown as { execute: (args: object, options: object) => Promise<string> }).execute;
+    const saved: object[] = [];
+    const services = { callId: 'c', requireLeadReadback: true, saveLead: async (l: object) => void saved.push(l) };
+    const lead = { name: 'Jake', phone: '0412345678', eventType: 'bucks party', headcount: 12 };
+    const ctxWith = (lines: string[]) => ({
+      ctx: {
+        userData: { services, state: createCallState({ callId: 'c' }) },
+        session: { history: { items: lines.map((text) => ({ type: 'message', role: 'assistant', textContent: text })) } },
+      },
+    });
+    expect(await execute(lead, ctxWith(['I can take your details for a callback.']))).toMatch(/Not saved yet/);
+    expect(saved).toHaveLength(0);
+    expect(await execute(lead, ctxWith(['Just to confirm, your mobile is 0412 345 678?']))).toMatch(/Lead saved/);
+    expect(saved).toHaveLength(1);
   });
 
   it('keeps an unknown operation ID even on an error HTTP response', async () => {

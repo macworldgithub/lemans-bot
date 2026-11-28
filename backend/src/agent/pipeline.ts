@@ -6,7 +6,12 @@ import * as openai from '@livekit/agents-plugin-openai';
 import type { Config } from '../config.js';
 import type { CallUserData } from './tools.js';
 
-export const KEYTERMS = ['LeMans', 'Le Mans', 'Zero Latency', 'Laserzone', 'Arcadia', 'Dandenong', 'bucks', 'hens'];
+// Venue words Deepgram should expect: better transcripts mean better knowledge base matches.
+export const KEYTERMS = [
+  'LeMans', 'Le Mans', 'Zero Latency', 'Laserzone', 'laser tag', 'Arcadia', 'Dandenong', 'bucks', 'hens',
+  'go karts', 'super karts', 'sprint karts', 'rookie karts', 'mini karts', 'twin kart', 'Penrite',
+  'putt putt', 'King Tutt', 'Driver Academy', 'Far Cry', 'Outbreak', 'Undead Arena', 'Space Marine', 'Jumanji',
+];
 
 /**
  * Session options for the chosen pipeline.

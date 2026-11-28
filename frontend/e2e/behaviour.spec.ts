@@ -14,7 +14,7 @@ interface Line {
 async function runCall(page: Page, request: APIRequestContext): Promise<Line[]> {
   await page.goto('/');
   await page.getByRole('button', { name: 'Start Demo Call' }).click();
-  await expect(page.getByText(/thanks for calling LeMans/i)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/(virtual assistant|I'm Chloe)/i).first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('Call ended')).toBeVisible({ timeout: 120_000 });
   const { calls } = await (await request.get('/api/calls')).json();
   // Realtime models write curly apostrophes ("can’t"); normalise them for the checks below.
@@ -36,9 +36,12 @@ const forProject = (name: string) =>
 
 test.describe('kids party price', () => {
   forProject('caller-kids-price');
-  test('quotes the published kids party price and hangs up on goodbye', async ({ page, request }) => {
+  test('does not invent a party price, gives what the client gave, and hangs up on goodbye', async ({ page, request }) => {
     const lines = await runCall(page, request);
-    expect(botText(lines)).toMatch(/(\$?39|thirty[- ]nine|\$?49|forty[- ]nine)/i);
+    // LeMans's sheets have no party prices (only the deposit rule), so Chloe must not quote one...
+    expect(botText(lines)).not.toMatch(/\$\s?\d|\b\d+ dollars|dollars (a|per) (head|child|kid|person)/i);
+    // ...but should still help: the deposit rule, that prices vary, the booking page or the events team.
+    expect(botText(lines)).toMatch(/(deposit|vary|depend|booking page|online|website|events team|team)/i);
   });
 });
 
@@ -47,8 +50,10 @@ test.describe('corporate enquiry', () => {
   test('never quotes a corporate rate, then transfers or offers a callback', async ({ page, request }) => {
     const lines = await runCall(page, request);
     expect(botText(lines)).not.toMatch(/\$\s?\d|\b\d+ dollars|dollars a head/i);
-    // During office hours Chloe transfers; when the office is closed she may offer a callback instead.
-    const transferred = (await page.getByText(/Transfer requested/i).count()) > 0;
+    // During opening hours Chloe transfers; when the venue is closed she offers a callback instead.
+    // The call record keeps the transfer (the page's notice is cleared when the call ends).
+    const { calls } = await (await request.get('/api/calls')).json();
+    const transferred = (calls[0]?.transfers?.length ?? 0) > 0 || (await page.getByText(/Transfer requested/i).count()) > 0;
     expect(transferred || /call (you )?back|callback/i.test(botText(lines))).toBe(true);
   });
 });

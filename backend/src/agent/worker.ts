@@ -6,15 +6,15 @@ import * as silero from '@livekit/agents-plugin-silero';
 import { ParticipantKind, type RemoteParticipant } from '@livekit/rtc-node';
 import { RoomServiceClient, SipClient } from 'livekit-server-sdk';
 
-import { config, KNOWLEDGE_DIR } from '../config.js';
-import { loadKnowledge } from '../knowledge/loader.js';
+import { config } from '../config.js';
+import { Embedder, KnowledgeBase, type ConversationTurn } from '../knowledge/index.js';
 import { hoursQueryResultSchema } from '../hours/schema.js';
 import { readMessageResult } from '../messaging/schema.js';
 import { NOTICE_TOPIC, type CallSource, type TranscriptEvent } from '../shared/events.js';
 import { createClosingJudge } from './closing.js';
 import { buildSessionOptions } from './pipeline.js';
 import { buildInstructions, buildLiveInstructions } from './prompt.js';
-import { Receptionist, takeSmsConsent } from './receptionist.js';
+import { createKnowledgeProvider, Receptionist, takeSmsConsent } from './receptionist.js';
 import { EventReporter } from './reporter.js';
 import { bindResponseGuard, ResponseGuard } from './response-guard.js';
 import { aiMayCloseRoom, createCallState, recordCallerTurn, setCallOwnership } from './state.js';
@@ -52,6 +52,13 @@ interface BackendItem {
 
 const callIsOver = createClosingJudge(config.OPENAI_API_KEY, config.OPENAI_LLM_MODEL);
 
+// One per process, so caller lines already embedded (and their cache) carry across calls.
+const embedder = new Embedder({ apiKey: config.OPENAI_API_KEY });
+/** On the cascade's reply path a slow embedding falls back to keyword search after this long. */
+const EMBED_TIMEOUT_REPLY_MS = 450;
+/** GPT-Live notes are built while the caller is still talking, so they can wait a little longer. */
+const EMBED_TIMEOUT_NOTE_MS = 1200;
+
 export default defineAgent({
   // Only GPT-Live needs a VAD in the session (for barge-in); load it once per process.
   prewarm: async (proc: JobProcess) => {
@@ -60,8 +67,10 @@ export default defineAgent({
   entry: async (ctx: JobContext) => {
     const logger = log().child({ room: ctx.room.name });
     const reporter = new EventReporter(config.API_URL, config.INTERNAL_API_SECRET);
-    // Read per call so knowledge base edits apply to the next call without a restart.
-    const knowledge = loadKnowledge(KNOWLEDGE_DIR);
+    // Checked per call (reloaded only when knowledge/compiled/ changed), so a kb:sync applies to
+    // the next call without a restart.
+    const kb = KnowledgeBase.load();
+    logger.info({ knowledge: kb.version, answers: kb.faq.entries.length }, 'knowledge base loaded');
 
     await withTimeout(ctx.connect(), 20_000, 'room connect');
     const caller = await withTimeout(ctx.waitForParticipant(), 20_000, 'waiting for caller');
@@ -139,6 +148,8 @@ export default defineAgent({
 
     const services: CallServices = {
       callId,
+      // In the cascade pipeline Chloe's words are in the history as text, so the read-back can be checked.
+      requireLeadReadback: config.AGENT_PIPELINE === 'cascade',
       getSmsConsent(context) {
         if (config.AGENT_PIPELINE !== 'cascade') return undefined;
         const run = context as voice.RunContext<CallUserData>;
@@ -211,7 +222,16 @@ export default defineAgent({
         // GPT-Live's voice model says the goodbye itself before delegating the hang-up.
         await hangup(live ? undefined : goodbye);
       },
+      async searchKnowledge(question) {
+        return kb.searchFaq(question, new Date(), embedder);
+      },
       async lookupHours(query) {
+        // The client's calendar answers venue hours directly; the API (dynamic hours service) is
+        // only asked for other schedules or dates the calendar does not cover.
+        if (query.schedule === 'venue') {
+          const local = kb.lookupHours(query.date, new Date(), config.TIMEZONE);
+          if (local.status === 'current') return local;
+        }
         const params = new URLSearchParams();
         if (query.date) params.set('date', query.date);
         params.set('schedule', query.schedule);
@@ -330,7 +350,10 @@ export default defineAgent({
       },
     };
 
-    const instructionArgs = { source, callerNumber, now: new Date(), timezone: config.TIMEZONE };
+    const callStart = new Date();
+    const instructionArgs = { source, callerNumber, now: callStart, timezone: config.TIMEZONE, venueOpen: kb.calendar.status(callStart).open };
+    // Core facts + this week's opening hours. Everything else is looked up per question.
+    const knowledge = kb.promptKnowledge(instructionArgs.now, config.TIMEZONE);
     const liveInstructions = live ? buildLiveInstructions(knowledge, instructionArgs) : undefined;
     const instructions = liveInstructions?.voice ?? buildInstructions(knowledge, instructionArgs, afterCallSms);
 
@@ -521,12 +544,67 @@ export default defineAgent({
     session.on(voice.AgentSessionEventTypes.Close, (ev) => void finish(ev.reason));
     ctx.addShutdownCallback(() => finish('job_shutdown'));
 
-    const agent = new Receptionist(instructions, config.AGENT_PIPELINE === 'cascade' ? 'say' : 'generate', afterCallSms);
+    // Cascade: each LLM turn gets Le Mans's matching answers just before the caller's message.
+    // Speech-to-speech models have no text turn to edit: realtime uses search_knowledge, and
+    // GPT-Live gets the same notes while the caller is still talking (below).
+    const knowledgeNote =
+      config.AGENT_PIPELINE === 'cascade'
+        ? createKnowledgeProvider(kb, { timezone: config.TIMEZONE, embedder, embedTimeoutMs: EMBED_TIMEOUT_REPLY_MS })
+        : undefined;
+    const agent = new Receptionist(instructions, config.AGENT_PIPELINE === 'cascade' ? 'say' : 'generate', afterCallSms, knowledgeNote);
     await session.start({ agent, room: ctx.room, inputOptions: { closeOnDisconnect: true } });
 
     if (live) {
       // What the voice model hands to the backend, and what the backend does with it.
       const duplex = agent.duplexSession as openai.realtime.GPTLiveSession;
+
+      // GPT-Live's instructions are fixed at session start, so knowledge for each question goes in
+      // as silent notes while the caller is still talking (the model hears the audio; we read the
+      // transcript). Each answer is sent once per call, each note stays under the 500-token cap.
+      const sentAnswers = new Set<string>();
+      const sentNotes = new Set<string>();
+      // GPT-Live commits one caller sentence in pieces when they pause, so the query is everything
+      // the caller said since Chloe last spoke, plus their two previous turns for follow-ups.
+      const callerTurns: string[] = [];
+      let turnSoFar = '';
+      let lastLine = '';
+      let lastAt = 0;
+      const addNotes = async (segment: string, final: boolean) => {
+        const line = `${turnSoFar} ${segment}`.trim();
+        if (!line || (!final && (line.length - lastLine.length < 8 || Date.now() - lastAt < 350))) return;
+        lastLine = line;
+        lastAt = Date.now();
+        const turns: ConversationTurn[] = [...callerTurns.slice(-2), line].map((text) => ({ role: 'user', text }));
+        const note = await kb.contextForAsync(turns, {
+          now: new Date(),
+          timezone: config.TIMEZONE,
+          exclude: sentAnswers,
+          maxChars: 1600,
+          embedder,
+          embedTimeoutMs: EMBED_TIMEOUT_NOTE_MS,
+        });
+        if (!note || sentNotes.has(note.text) || ended) return;
+        sentNotes.add(note.text);
+        for (const id of note.faqIds) sentAnswers.add(id);
+        duplex.appendThinking(note.text);
+        logger.debug({ answers: note.faqIds, hours: note.hours, menu: note.menu, semantic: note.semantic }, 'knowledge note added');
+      };
+      // One at a time, so two transcript updates never send the same answer twice.
+      let noteChain: Promise<void> = Promise.resolve();
+      session.on(voice.AgentSessionEventTypes.UserInputTranscribed, (ev) => {
+        noteChain = noteChain
+          .then(() => addNotes(ev.transcript, ev.isFinal))
+          .catch((err) => logger.warn({ err: String(err) }, 'knowledge note failed'));
+      });
+      session.on(voice.AgentSessionEventTypes.ConversationItemAdded, (ev) => {
+        if (ev.item.type !== 'message' || !ev.item.textContent) return;
+        if (ev.item.role === 'user') turnSoFar = `${turnSoFar} ${ev.item.textContent}`.trim();
+        else if (ev.item.role === 'assistant' && turnSoFar) {
+          callerTurns.push(turnSoFar);
+          turnSoFar = '';
+          lastLine = '';
+        }
+      });
       duplex.on('openai_server_event_received', (ev) => {
         if (ev.type === 'session.delegation.created') logger.info({ delegation: ev.delegation?.id }, 'GPT-Live delegated');
         if (ev.type !== 'response.event' || ev.event?.type !== 'response.output_item.done') return;

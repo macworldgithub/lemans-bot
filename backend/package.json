@@ -43,6 +43,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --exclude \"test/agent/**\"",
     "test:agent": "vitest run test/agent",
-    "bench:llm": "tsx scripts/bench-llm.ts"
+    "bench:llm": "tsx scripts/bench-llm.ts",
+    "kb:sync": "tsx scripts/kb.ts sync",
+    "kb:build": "tsx scripts/kb.ts build",
+    "kb:expand": "tsx scripts/kb.ts expand",
+    "kb:embed": "tsx scripts/kb.ts embed",
+    "kb:eval": "tsx scripts/kb.ts eval"
   }
 }

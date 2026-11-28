@@ -1,5 +1,6 @@
-import { log, voice } from '@livekit/agents';
+import { llm, log, voice } from '@livekit/agents';
 
+import type { ConversationTurn, Embedder, KnowledgeBase } from '../knowledge/index.js';
 import { GREETING } from './prompt.js';
 import type { CallState } from './state.js';
 
@@ -8,10 +9,69 @@ import {
   lookupHours,
   recordRequest,
   saveLead,
+  searchKnowledge,
   transferCall,
   prepareLinkSms, confirmSmsReadback, cancelLinkSms, sendLinkSms,
   type CallUserData,
 } from './tools.js';
+
+/** Returns a note with Le Mans's answers for the caller's latest line, or undefined. */
+export type KnowledgeProvider = (turns: ConversationTurn[]) => Promise<string | undefined> | string | undefined;
+
+// Only the "no transfer" part: the callback steps (details, read-back, save) are in the instructions.
+export const AFTER_HOURS_NOTE = 'Right now the venue is closed, so no one can take a transfer: do not offer to put the caller through.';
+
+/**
+ * The cascade pipeline's per-turn note: Le Mans's matching answers (hybrid search), hours and menu,
+ * plus a reminder while the venue is closed (the note sits right next to the reply, so it wins over
+ * "contact the team" in an answer).
+ */
+export function createKnowledgeProvider(
+  kb: KnowledgeBase,
+  options: { timezone: string; embedder?: Embedder; embedTimeoutMs?: number; clock?: () => Date },
+): KnowledgeProvider {
+  const clock = options.clock ?? (() => new Date());
+  return async (turns) => {
+    const now = clock();
+    const note = await kb.contextForAsync(turns, { now, timezone: options.timezone, embedder: options.embedder, embedTimeoutMs: options.embedTimeoutMs });
+    const closed = !kb.calendar.status(now).open;
+    return [note?.text, closed ? AFTER_HOURS_NOTE : undefined].filter(Boolean).join('\n') || undefined;
+  };
+}
+
+/**
+ * Adds the knowledge note for the latest caller line as a system message just before that line.
+ * Works on a copy, so the note is never stored in the history (it is looked up again each turn),
+ * and the earlier prompt stays byte-identical for the provider's prompt cache.
+ */
+export async function withKnowledge(chatCtx: llm.ChatContext, knowledge: KnowledgeProvider): Promise<llm.ChatContext> {
+  const items = chatCtx.items;
+  let lastUser = -1;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (item.type === 'message' && item.role === 'user') {
+      lastUser = i;
+      break;
+    }
+  }
+  if (lastUser < 0) return chatCtx;
+  const turns: ConversationTurn[] = [];
+  for (const item of items.slice(0, lastUser + 1)) {
+    if (item.type === 'message' && (item.role === 'user' || item.role === 'assistant') && item.textContent) {
+      turns.push({ role: item.role, text: item.textContent });
+    }
+  }
+  let note: string | undefined;
+  try {
+    note = await knowledge(turns);
+  } catch (err) {
+    log().warn({ err: String(err) }, 'knowledge lookup failed');
+  }
+  if (!note) return chatCtx;
+  const copy = chatCtx.copy();
+  copy.items.splice(lastUser, 0, llm.ChatMessage.create({ role: 'system', content: note }));
+  return copy;
+}
 
 export function takeSmsConsent(state: CallState, run: voice.RunContext<CallUserData>) {
   const bound = state.smsToolTurns.get(run.functionCall.callId);
@@ -35,11 +95,18 @@ export class Receptionist extends voice.Agent<CallUserData> {
   private greetingExited = false;
   private stopGreetingWatch?: () => void;
 
-  constructor(instructions: string, private readonly greeting: GreetingMode = 'say', private readonly afterCallSms = false) {
+  constructor(
+    instructions: string,
+    private readonly greeting: GreetingMode = 'say',
+    private readonly afterCallSms = false,
+    /** Text pipelines (cascade) add Le Mans's matching answers to each turn; speech models use tools. */
+    private readonly knowledge?: KnowledgeProvider,
+  ) {
     super({
       instructions,
       tools: [
         recordRequest,
+        searchKnowledge,
         lookupHours,
         saveLead,
         transferCall,
@@ -54,6 +121,7 @@ export class Receptionist extends voice.Agent<CallUserData> {
     const state = this.session.userData.state;
     const message = [...args[0].items].reverse().find(item => item.type === 'message' && item.role === 'user');
     const version = state?.pendingDraft?.version;
+    if (this.knowledge) args[0] = await withKnowledge(args[0], this.knowledge);
     const stream = await super.llmNode(...args);
     if (!stream || !this.afterCallSms || !state || !message || version === undefined) return stream;
     return stream.pipeThrough(new TransformStream({ transform(chunk, controller) {

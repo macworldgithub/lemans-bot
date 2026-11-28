@@ -1,11 +1,11 @@
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
-const BACKEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const REPO_ROOT = path.resolve(BACKEND_ROOT, '..');
+import { KNOWLEDGE_DIR, REPO_ROOT } from './paths.js';
+
+export { KNOWLEDGE_DIR, REPO_ROOT };
 
 // One .env at the repo root is shared by the API, the agent worker and tooling.
 dotenv.config({ path: path.join(REPO_ROOT, '.env'), quiet: true });
@@ -68,6 +68,10 @@ const schema = z.object({
   MONGO_DB: z.string().default('lemans_voice'),
   TIMEZONE: z.string().default('Australia/Melbourne'),
 
+  // How often the API re-reads LeMans's opening-hours and menu sheets (minutes; 0 = never).
+  // Only changed sheets are rebuilt; a failed or invalid download keeps the last good data.
+  KB_AUTO_SYNC_MINUTES: z.coerce.number().int().min(0).default(60),
+
   // Dynamic hours settings
   HOURS_ENABLED: booleanFlag,
   HOURS_SHEET_ID: optional,
@@ -117,5 +121,3 @@ function load(): Config {
 }
 
 export const config = load();
-
-export const KNOWLEDGE_DIR = path.join(REPO_ROOT, 'knowledge');

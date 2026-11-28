@@ -1,7 +1,8 @@
 import { pino } from 'pino';
 
-import { config } from '../config.js';
+import { config, KNOWLEDGE_DIR } from '../config.js';
 import { HoursService } from '../hours/service.js';
+import { syncSources } from '../knowledge/sync.js';
 import { FakeSmsProvider } from '../messaging/provider.js';
 import { MessagingService } from '../messaging/service.js';
 import { createApp } from './app.js';
@@ -48,6 +49,30 @@ const messagingService = new MessagingService({
   store: db.connected ? db : undefined,
 });
 
+// Keep the opening hours and the menu in step with LeMans's Google Sheets. The agent reloads the
+// compiled files on its next call. The Q&A sheet is synced by people (npm run kb:sync) because new
+// answers are reviewed (knowledge/REVIEW.md) and need phrasings and vectors.
+let syncTimer: NodeJS.Timeout | undefined;
+if (config.KB_AUTO_SYNC_MINUTES > 0) {
+  let running = false;
+  const syncSheets = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const { changed, build } = await syncSources(KNOWLEDGE_DIR, ['hours', 'menu'], { timezone: config.TIMEZONE });
+      if (changed.length) logger.info({ changed, summary: build?.summary, warnings: build?.warnings }, 'knowledge sheets changed: rebuilt');
+      else logger.debug('knowledge sheets unchanged');
+    } catch (err) {
+      logger.warn({ err: (err as Error).message }, 'knowledge sheet sync failed; keeping the last good data');
+    } finally {
+      running = false;
+    }
+  };
+  setTimeout(() => void syncSheets(), 20_000).unref();
+  syncTimer = setInterval(() => void syncSheets(), config.KB_AUTO_SYNC_MINUTES * 60_000);
+  syncTimer.unref();
+}
+
 const server = createApp({ config, store, db, logger, hoursService, messagingService }).listen(
   config.PORT,
   config.API_HOST,
@@ -58,6 +83,7 @@ const server = createApp({ config, store, db, logger, hoursService, messagingSer
 
 const shutdown = async (signal: string) => {
   logger.info({ signal }, 'shutting down');
+  clearInterval(syncTimer);
   server.close();
   await db.close();
   process.exit(0);

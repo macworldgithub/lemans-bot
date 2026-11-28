@@ -10,6 +10,11 @@
     "test": "npm --prefix backend test && npm --prefix frontend run build",
     "test:agent": "npm --prefix backend run test:agent",
     "test:e2e": "npm --prefix frontend run test:e2e",
+    "kb:sync": "npm --prefix backend run kb:sync --",
+    "kb:build": "npm --prefix backend run kb:build --",
+    "kb:expand": "npm --prefix backend run kb:expand --",
+    "kb:embed": "npm --prefix backend run kb:embed --",
+    "kb:eval": "npm --prefix backend run kb:eval --",
     "logs": "node deploy/logs.mjs"
   },
   "devDependencies": {

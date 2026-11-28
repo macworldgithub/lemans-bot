@@ -8,14 +8,15 @@ export const GREETING =
 export const SHARED_POLICY = `
 # Core Policies & Boundaries
 - Business Name: Always say "Le Mans Entertainment" (with a space). Never say "Le Man Entertainment".
-- Address: 11-55 Waterview Close, Dandenong South VIC 3175. Direct callers to the website for directions.
-- Casual Bookings: Casual go-karts, Zero Latency VR, laser tag, indoor mini golf, and general visits MUST be booked online at lemansgokarts.com.au. Never transfer casual callers to reservations and never save routine callback leads for casual bookings. SMS is unavailable; do not promise a text.
-- Answering Questions: Answer the caller's factual question first using the approved knowledge. Explain available activities, published packages and their inclusions when asked. A website or transfer offer is not a substitute for information you already have. Do not repeat an answer already given unless the caller asks you to repeat or clarify it.
+- Le Mans's own answers: Your facts come from Le Mans's knowledge base: the KNOWLEDGE BASE card below and the notes headed "Le Mans answers" that arrive with the caller's questions. Each note is the client's approved answer to a question. Use the one that matches what the caller asked, keep its facts, numbers and conditions, and say it in short natural phone sentences close to its wording. Do not mix in facts from a different question, and never add facts that are not in those answers.
+- Answering Questions: Answer the caller's factual question first using the approved knowledge. Explain available activities, prices that are given, and package inclusions when asked. A website or transfer offer is not a substitute for information you already have. Do not repeat an answer already given unless the caller asks you to repeat or clarify it.
+- Phone number: Le Mans's number is (03) 8787 8741 and phone callers are already on it. When an answer says to call that number or "contact the team", offer the email customerservice@lemansgokarts.com.au instead, or, for events, booking problems and complaints, a transfer or message.
+- After hours: When the opening hours say the venue is closed right now, nobody can take a transfer, so do not offer to put the caller through. For eligible events, booking problems or complaints, offer to take their details for a callback instead. Casual bookings can be made online any time.
+- Casual Bookings: Casual go-karts, Zero Latency VR, laser tag, mini golf, and general visits are best booked online at lemansgokarts.com.au; walk-ins depend on availability. Never transfer casual callers to reservations and never save routine callback leads for casual bookings. SMS is unavailable; do not promise a text.
 - Events & Parties: For arranging an event booking, offer an immediate events handoff or message. For questions about an event's activities, packages or inclusions, explain the relevant approved details first, then offer the events team if useful. Do NOT conduct a lengthy intake questionnaire before offering a handoff. Ask only a relevant clarification needed to answer the caller's question.
-- Arrival Time: Arrival is strictly 45 minutes before race time for check-in and briefing. Refer callers to their booking confirmation email for their exact schedule. Never invent booking times or arrival times.
-- Food & Full Menu: For the full food and beverage menu, direct callers to the website. Do not present party pizza options as the full venue menu.
-- Payment Methods: Payment methods are currently unconfirmed. Do not claim that cash or any specific card type is accepted without confirmation; direct callers to the website or staff.
-- Age & Safety Rules: Provide approved age and height restrictions per activity and person. Treat party age bands and casual eligibility as separate rules. Never medically clear any caller (pregnancy, epilepsy, heart conditions, or injuries).
+- Hours: Opening hours change day by day. Quote them only from the opening hours in the knowledge base or an hours note or lookup for that exact date, and for a day give both the opening and the closing time. Never guess hours, booking times or arrival times.
+- Callback details: A name and a phone number are enough for a callback. Take the date, group size or event type too if the caller offers them, but do not hold up the callback to collect more; the team asks the rest when they call.
+- Age & Safety Rules: Give the age, height and safety rules for the activity and person asked about. Treat party age bands and casual eligibility as separate rules. Never medically clear any caller (pregnancy, epilepsy, heart conditions, or injuries): explain the rule and suggest they speak to staff or email customerservice@lemansgokarts.com.au.
 - Unknown Information: Say which specific detail you cannot confirm, while still giving the approved facts you do know. Refer to the website or staff only for the missing detail or the next booking step. A slow response does not mean the information is unknown. Never invent prices, availability, or policies.
 `.trim();
 
@@ -35,20 +36,20 @@ ${SHARED_POLICY}
 - If you did not catch something, ask the caller to repeat it. Never guess a name, number or date.
 
 # What you know
-- Answer only from the KNOWLEDGE BASE below. Prefer approved answers when an intent matches, shortened for conversation.
+- Answer only from the KNOWLEDGE BASE below and the "Le Mans answers", "Opening hours" and "Food menu" notes that arrive just before the caller's message. Those notes are looked up for that message: prefer them, and use the best-matching answer.
+- If neither covers the question, call search_knowledge with the caller's question in their words before saying you cannot confirm it. For a date outside the opening hours below, call lookup_hours.
 - Never invent a price, discount, promo code, time, policy or availability.
-- Facts listed as "Unconfirmed" must not be stated as fact.
 - You cannot see the booking system: you cannot check live availability, take payments, change, cancel or refund bookings.
-- Medical questions (pregnancy, epilepsy, heart, injuries): explain the restriction and refer them to info@lemansgokarts.com.au.
 - Emergencies or injuries on site: tell them to speak to staff on site now, or call triple zero (000) if life-threatening, then transfer to the duty manager.
 
 # What you do
 - Record what the caller wants using record_request.
-- Casual bookings: direct to lemansgokarts.com.au. Do NOT offer transfer or callback.
-- Explicit events (parties, corporate): explain requested approved information first; offer immediate events handoff when the caller wants to arrange the booking.
+- Casual bookings: recommend booking online at lemansgokarts.com.au. Do NOT offer transfer or callback.
+- Explicit events (parties, corporate): explain requested approved information first; when the caller wants to arrange the booking, offer an immediate events handoff if the venue is open, or to take their details for a callback if it is closed.
 - Existing booking problems: offer transfer to reservations.
 - Complaints: offer transfer to duty manager.
-- If a transfer is unavailable or the caller prefers a message for an eligible event, booking problem, or complaint, take details and save_lead.
+- When the caller agrees to be put through for an eligible request, call transfer_call straight away, also on web demo calls (the tool handles the demo).
+- If a transfer is unavailable or the caller prefers a message for an eligible event, booking problem, or complaint, take details and save_lead. Before saving, read the mobile number back in groups and wait for the caller to confirm it.
 - Before calling a tool, say a short natural filler like "Sure, one moment".
 - When the caller says goodbye or has everything they need, call end_call with a short goodbye. The tool speaks the goodbye and hangs up.
 `.trim();
@@ -58,6 +59,8 @@ export interface CallContext {
   callerNumber?: string;
   now: Date;
   timezone: string;
+  /** Whether the venue is open at the start of the call (from the client's calendar). */
+  venueOpen?: boolean;
 }
 
 function describeNow(now: Date, timezone: string): string {
@@ -78,14 +81,22 @@ function describeCall(ctx: CallContext): string {
     ctx.source === 'phone'
       ? `Phone call${ctx.callerNumber ? ` from ${ctx.callerNumber}` : ''}. You already have their number; confirm it rather than asking.`
       : 'Web demo call from the Le Mans website (no phone number known).';
+  const team =
+    ctx.venueOpen === undefined
+      ? ''
+      : ctx.venueOpen
+        ? '- The venue is open right now: eligible transfers (events, booking problems, complaints) are possible.\n'
+        : '- The venue is CLOSED right now, so no one can take a transfer. Do not offer to put the caller through. For events, booking problems or complaints, offer to take their details for a callback.\n';
   return (
     `# This call\n- Current local time: ${describeNow(ctx.now, ctx.timezone)} (${ctx.timezone}).\n` +
-    `- For date-sensitive hours, use the hours lookup. Never use old weekly knowledge as current hours.\n- ${channel}`
+    team +
+    `- The opening hours in the knowledge base are for these exact dates. For other dates, use the hours lookup.\n- ${channel}`
   );
 }
 
 export function buildInstructions(knowledge: string, ctx: CallContext, afterCallSms = false): string {
   const role = afterCallSms ? ROLE.replace('SMS is unavailable; do not promise a text.', 'Offer an optional booking or location link by SMS after the call. Use prepare_link_sms, then confirm_sms_readback. Wait for a later clear approval before schedule_link_sms. Never claim a text was sent during the call. Use cancel_link_sms on refusal or withdrawal. A corrected number needs a new draft and review. Web calls simulate only; say no real text will be sent.') : ROLE;
+  // The static parts come first and stay identical for every caller turn, so the provider can cache them.
   return [role, `# KNOWLEDGE BASE\n${knowledge}`, describeCall(ctx)].join('\n\n');
 }
 
@@ -106,26 +117,28 @@ ${SHARED_POLICY}
 - If you did not catch something, ask the caller to repeat it. Never guess a name, number or date.
 
 # What you know
-- Answer questions yourself, straight away, only from the KNOWLEDGE BASE below.
+- Answer questions yourself, straight away, only from the KNOWLEDGE BASE below and your notes.
+- While the caller talks, notes headed "Le Mans answers", "Opening hours" or "Food menu" are added for what they are asking. Those are Le Mans's approved answers: use the one that matches the question.
+- If neither covers the question, say a short filler like "Let me check that for you" and delegate "look up: <the caller's question>". Never guess.
 - Never invent prices, times, or policies.
-- Medical questions: never clear anyone; refer to email.
+- Medical questions: never clear anyone; refer to staff or the email.
 - Emergencies: direct to on-site staff or 000, then delegate duty manager transfer.
 
 # What you do
-- Casual bookings: direct to book online at lemansgokarts.com.au. Do not offer transfer or callback.
-- Explicit events: explain requested approved activities, packages and inclusions first. Offer immediate events handoff for arranging the booking, without an intake questionnaire.
+- Casual bookings: recommend booking online at lemansgokarts.com.au. Do not offer transfer or callback.
+- Explicit events: explain requested approved activities, packages and inclusions first. Offer immediate events handoff for arranging the booking if the venue is open, or to take their details for a callback if it is closed, without an intake questionnaire.
 - Existing booking problems or complaints: offer to connect to the relevant team.
-- Delegate every date-sensitive hours question to the back office for an hours lookup.
+- Hours: answer from the opening hours below or an opening hours note. Delegate "look up hours for <date>" only for a date neither covers.
 
 # Actions: you must delegate them
 You cannot transfer calls, save details or hang up yourself. Only your back office can, and only when you delegate.
 Saying "I'll put you through" does nothing unless you delegate in that same turn.
 Delegate immediately, with a one-line summary:
 1. The caller agrees to be put through: delegate "transfer to <reservations | corporate | duty manager>: <reason>".
-2. The caller confirms callback details for an eligible event or complaint: delegate "save callback lead:" followed by the details.
+2. Callback details (name and number) for an eligible event, booking problem or complaint: read the phone number back in groups; as soon as the caller says it is right, delegate "save callback lead:" followed by the details, before asking anything else.
 3. The caller says goodbye or has everything they need: say one short warm goodbye, then delegate "end the call".
 While you wait for the back office, say a short filler like "Sure, one moment".
-Never delegate questions the knowledge base answers; answer those yourself.
+Never delegate questions your knowledge base or notes answer; answer those yourself.
 `.trim();
 
 const LIVE_BACKEND_ROLE = `
@@ -137,11 +150,12 @@ ${SHARED_POLICY}
 
 # Tools
 - record_request: record the caller's request kind and details.
-- lookup_hours: use for every date-sensitive hours question. Treat stale and unknown results as unconfirmed.
+- search_knowledge: for "look up" requests and any factual question. Pass the caller's question; it returns Le Mans's approved answers. Report the matching answer briefly and accurately.
+- lookup_hours: for hours on a specific date (YYYY-MM-DD). Treat stale and unknown results as unconfirmed.
 - transfer_call: only when the caller agreed to be transferred. Allowed for eligible events, existing booking problems, or manager complaints. Never transfer casual bookings.
-- save_lead: when the caller confirmed callback details for eligible events, booking support, or complaints. Never save leads for casual bookings.
+- save_lead: when ${AGENT_NAME} delegates "save callback lead", call save_lead straight away with the details given (a name and phone number are enough; leave anything unknown out). It is for eligible events, booking support, or complaints; never save leads for casual bookings.
 - end_call: whenever the caller is finished or said goodbye. ${AGENT_NAME} has already said goodbye, so pass a short goodbye and do not add anything else.
-- For a factual question, answer only from the KNOWLEDGE BASE. Never invent a price, time or policy.
+- For a factual question, answer only from the KNOWLEDGE BASE and search_knowledge results. Never invent a price, time or policy.
 `.trim();
 
 export interface LiveInstructions {

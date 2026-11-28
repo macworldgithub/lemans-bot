@@ -36,9 +36,11 @@ export const FIXTURES = {
     [16, 'Okay, thanks anyway. Bye!'],
     [40, ''],
   ],
+  // No fixed date: a date in the past (once the recording is old) makes Chloe rightly ask which year,
+  // which a recording cannot answer. "Bucks party" is said twice in case transcription drops one.
   'caller-lead': [
     [15, "Hi, I'd like someone to call me back about a bucks party please, I don't want to be transferred."],
-    [12, "My name's Jake, my mobile is oh four one two, three four five, six seven eight. It's for twelve people on Saturday the fourteenth of November."],
+    [12, "My name's Jake, my mobile is oh four one two, three four five, six seven eight. It's a bucks party for twelve people, and we're flexible on the date."],
     [16, "Yes, that's all correct."],
     [18, "Great, thanks. Bye!"],
     [40, ''],

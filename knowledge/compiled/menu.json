@@ -1,0 +1,384 @@
+{
+  "version": "622e3e2e7bea",
+  "builtAt": "2026-11-28T00:12:27.059Z",
+  "source": {
+    "sheetId": "1DLzTBZZZU2c4M0RWf4x_Ufhzg7csLo2Z",
+    "downloadedAt": "2026-11-28T00:12:27.042Z"
+  },
+  "items": [
+    {
+      "id": "pizzas-garlic-focaccia",
+      "category": "Pizzas",
+      "name": "Garlic Focaccia",
+      "description": "Garlic, cheese, oregano",
+      "price": 18,
+      "dietary": [
+        "vegetarian",
+        "vegan"
+      ],
+      "notes": []
+    },
+    {
+      "id": "pizzas-margherita",
+      "category": "Pizzas",
+      "name": "Margherita",
+      "description": "Napoli, cheese, oregano",
+      "price": 20,
+      "dietary": [
+        "vegetarian",
+        "vegan"
+      ],
+      "notes": []
+    },
+    {
+      "id": "pizzas-hawaiian",
+      "category": "Pizzas",
+      "name": "Hawaiian",
+      "description": "Napoli, cheese, ham, pineapple",
+      "price": 21,
+      "dietary": [],
+      "notes": []
+    },
+    {
+      "id": "pizzas-aussie",
+      "category": "Pizzas",
+      "name": "Aussie",
+      "description": "Napoli, cheese, ham, egg",
+      "price": 21,
+      "dietary": [],
+      "notes": []
+    },
+    {
+      "id": "pizzas-pepperoni",
+      "category": "Pizzas",
+      "name": "Pepperoni",
+      "description": "Napoli, cheese, salami",
+      "price": 21,
+      "dietary": [],
+      "notes": []
+    },
+    {
+      "id": "pizzas-capricciosa",
+      "category": "Pizzas",
+      "name": "Capricciosa",
+      "description": "Napoli, cheese, ham, mushroom, olives, anchovies",
+      "price": 21,
+      "dietary": [],
+      "notes": []
+    },
+    {
+      "id": "pizzas-vegetarian",
+      "category": "Pizzas",
+      "name": "Vegetarian",
+      "description": "Napoli, cheese, mushroom, capsicum, onion, olives",
+      "price": 21,
+      "dietary": [
+        "vegetarian",
+        "vegan"
+      ],
+      "notes": []
+    },
+    {
+      "id": "pizzas-bbq-meatlovers",
+      "category": "Pizzas",
+      "name": "BBQ Meatlovers",
+      "description": "Napoli, cheese, ham, salami, bacon, beef, BBQ sauce",
+      "price": 21,
+      "dietary": [],
+      "notes": []
+    },
+    {
+      "id": "pizzas-house-special",
+      "category": "Pizzas",
+      "name": "House Special",
+      "description": "Napoli, cheese, ham, mushroom, capsicum, olives",
+      "price": 21,
+      "dietary": [],
+      "notes": []
+    },
+    {
+      "id": "pizzas-mexicana",
+      "category": "Pizzas",
+      "name": "Mexicana",
+      "description": "Napoli, cheese, salami, mushroom, capsicum, chilli flakes",
+      "price": 21,
+      "dietary": [],
+      "notes": []
+    },
+    {
+      "id": "pizzas-bbq-chicken",
+      "category": "Pizzas",
+      "name": "BBQ Chicken",
+      "description": "Napoli, cheese, chicken, BBQ sauce",
+      "price": 21,
+      "dietary": [
+        "halal"
+      ],
+      "notes": []
+    },
+    {
+      "id": "pizzas-mushroom",
+      "category": "Pizzas",
+      "name": "Mushroom",
+      "description": "Napoli, cheese, mushroom",
+      "price": 21,
+      "dietary": [
+        "vegetarian",
+        "vegan"
+      ],
+      "notes": []
+    },
+    {
+      "id": "burgers-the-cheese",
+      "category": "Burgers",
+      "name": "The Cheese",
+      "description": "Beef, mustard, ketchup, cheese",
+      "price": 19,
+      "dietary": [],
+      "notes": []
+    },
+    {
+      "id": "burgers-son-of-a-bun",
+      "category": "Burgers",
+      "name": "Son of a Bun",
+      "description": "Beef, lettuce, tomato, cheese, mayo and ketchup",
+      "price": 21,
+      "dietary": [],
+      "notes": []
+    },
+    {
+      "id": "burgers-chicken-run",
+      "category": "Burgers",
+      "name": "Chicken Run",
+      "description": "Chicken, cheese, lettuce, tomato, ranch, BBQ",
+      "price": 21,
+      "dietary": [
+        "halal"
+      ],
+      "notes": []
+    },
+    {
+      "id": "burgers-you-re-not-on-fire-ricky-bobby",
+      "category": "Burgers",
+      "name": "You're Not on Fire Ricky Bobby!",
+      "description": "Chicken, cheese, spicy mayo, jalapenos, shredded lettuce",
+      "price": 21,
+      "dietary": [
+        "halal"
+      ],
+      "notes": []
+    },
+    {
+      "id": "burgers-the-herbivore",
+      "category": "Burgers",
+      "name": "The Herbivore",
+      "description": "Veggie patty, lettuce, tomato, vegan aioli",
+      "price": 21,
+      "dietary": [
+        "vegetarian",
+        "vegan",
+        "halal"
+      ],
+      "notes": []
+    },
+    {
+      "id": "burgers-no-regrets",
+      "category": "Burgers",
+      "name": "No Regrets",
+      "description": "3 x beef, 3 x bacon, BBQ sauce and cheese",
+      "price": 29,
+      "dietary": [],
+      "notes": []
+    },
+    {
+      "id": "kids-meals-kids-pizza",
+      "category": "Kids Meals",
+      "name": "Kids Pizza",
+      "description": "Hawaiian or Margherita",
+      "price": 15,
+      "dietary": [
+        "vegetarian option",
+        "halal"
+      ],
+      "notes": []
+    },
+    {
+      "id": "kids-meals-chicken-nuggets",
+      "category": "Kids Meals",
+      "name": "Chicken Nuggets",
+      "description": "6 chicken nuggets",
+      "price": 15,
+      "dietary": [
+        "halal"
+      ],
+      "notes": []
+    },
+    {
+      "id": "kids-meals-arancini-balls",
+      "category": "Kids Meals",
+      "name": "Arancini Balls",
+      "description": "3 arancini balls",
+      "price": 15,
+      "dietary": [
+        "vegetarian",
+        "vegan",
+        "halal"
+      ],
+      "notes": []
+    },
+    {
+      "id": "kids-meals-fish-chips",
+      "category": "Kids Meals",
+      "name": "Fish & Chips",
+      "price": 15,
+      "dietary": [
+        "halal"
+      ],
+      "notes": []
+    },
+    {
+      "id": "favourites-boneless-chicken",
+      "category": "Favourites",
+      "name": "Boneless Chicken",
+      "description": "Chicken breast pieces served with BBQ sauce",
+      "price": 17,
+      "dietary": [
+        "halal"
+      ],
+      "notes": []
+    },
+    {
+      "id": "favourites-arancini-balls",
+      "category": "Favourites",
+      "name": "Arancini Balls",
+      "description": "4 pumpkin and sage arancini balls",
+      "price": 9,
+      "dietary": [
+        "vegetarian",
+        "vegan",
+        "halal"
+      ],
+      "notes": []
+    },
+    {
+      "id": "favourites-hot-dog-chips",
+      "category": "Favourites",
+      "name": "Hot Dog & Chips",
+      "description": "Crispy fried frankfurt hot dog with ketchup and mustard, served with hot chips",
+      "price": 14,
+      "dietary": [],
+      "notes": [
+        "Add cheese: extra $1"
+      ]
+    },
+    {
+      "id": "favourites-chips-small",
+      "category": "Favourites",
+      "name": "Chips (Small)",
+      "price": 8,
+      "dietary": [
+        "vegetarian",
+        "vegan",
+        "halal"
+      ],
+      "notes": []
+    },
+    {
+      "id": "favourites-chips-large",
+      "category": "Favourites",
+      "name": "Chips (Large)",
+      "price": 13,
+      "dietary": [
+        "vegetarian",
+        "vegan",
+        "halal"
+      ],
+      "notes": []
+    },
+    {
+      "id": "favourites-loaded-fries",
+      "category": "Favourites",
+      "name": "Loaded Fries",
+      "description": "Bacon, cheese and BBQ sauce",
+      "price": 14,
+      "dietary": [],
+      "notes": []
+    },
+    {
+      "id": "favourites-cauliflower-bites",
+      "category": "Favourites",
+      "name": "Cauliflower Bites",
+      "description": "Served with vegan aioli",
+      "price": 11,
+      "dietary": [
+        "vegetarian",
+        "vegan",
+        "halal"
+      ],
+      "notes": []
+    },
+    {
+      "id": "favourites-fish-chips",
+      "category": "Favourites",
+      "name": "Fish & Chips",
+      "description": "Served with tartar sauce",
+      "price": 16,
+      "dietary": [
+        "halal"
+      ],
+      "notes": []
+    }
+  ],
+  "notes": [
+    {
+      "appliesTo": "Menu-wide",
+      "item": "Gluten-free option",
+      "details": "Available on pizzas and burgers; extra $3."
+    },
+    {
+      "appliesTo": "Pizzas",
+      "item": "Last orders",
+      "details": "9:00 pm."
+    },
+    {
+      "appliesTo": "Burgers",
+      "item": "Availability",
+      "details": "Burgers available on select days."
+    },
+    {
+      "appliesTo": "Burgers",
+      "item": "Last orders",
+      "details": "8:45 pm."
+    },
+    {
+      "appliesTo": "Kids Meals",
+      "item": "Age range",
+      "details": "For ages 12 and under."
+    },
+    {
+      "appliesTo": "Kids Meals",
+      "item": "Included with each meal",
+      "details": "All items served with chips and choice of drink (soft drink cans or pop tops)."
+    },
+    {
+      "appliesTo": "Kids Meals",
+      "item": "Last orders",
+      "details": "9:00 pm."
+    },
+    {
+      "appliesTo": "Favourites",
+      "item": "Last orders",
+      "details": "9:00 pm."
+    },
+    {
+      "appliesTo": "Ordering",
+      "item": "How to order",
+      "details": "Order via QR code or at the Sports Bar."
+    },
+    {
+      "appliesTo": "Menu legend",
+      "item": "Dietary symbols",
+      "details": "Dietary labels transcribed from the menu symbols where legible."
+    }
+  ]
+}

@@ -1,0 +1,160 @@
+{
+  "sources": {
+    "faq": {
+      "sheetId": "1vu8WHuriMxeVIZuxty84RQgnaJiWUaWl_JOGVF9OxxI",
+      "downloadedAt": "2026-11-28T00:12:27.031Z",
+      "sha256": "3a4ae385c7675254bb7604575ec0a105cf6bdbf2b42c6b5ab3b2eaa22787c5df",
+      "tabs": [
+        {
+          "name": "Go Karting",
+          "file": "faq/go-karting.csv",
+          "rows": 61
+        },
+        {
+          "name": "Mini Golf",
+          "file": "faq/mini-golf.csv",
+          "rows": 54
+        },
+        {
+          "name": "Zero Latency",
+          "file": "faq/zero-latency.csv",
+          "rows": 85
+        },
+        {
+          "name": "Laser Tag",
+          "file": "faq/laser-tag.csv",
+          "rows": 91
+        },
+        {
+          "name": "Arcades ",
+          "file": "faq/arcades.csv",
+          "rows": 56
+        },
+        {
+          "name": "Food & Bev",
+          "file": "faq/food-bev.csv",
+          "rows": 30
+        },
+        {
+          "name": "Corperate Events",
+          "file": "faq/corperate-events.csv",
+          "rows": 73
+        },
+        {
+          "name": "Kids Parties",
+          "file": "faq/kids-parties.csv",
+          "rows": 78
+        },
+        {
+          "name": "Bucks Parties",
+          "file": "faq/bucks-parties.csv",
+          "rows": 40
+        },
+        {
+          "name": "School Groups",
+          "file": "faq/school-groups.csv",
+          "rows": 40
+        },
+        {
+          "name": "General Venue",
+          "file": "faq/general-venue.csv",
+          "rows": 45
+        },
+        {
+          "name": "LDA  Race Leagues",
+          "file": "faq/lda-race-leagues.csv",
+          "rows": 79
+        },
+        {
+          "name": "Online Bookings",
+          "file": "faq/online-bookings.csv",
+          "rows": 22
+        },
+        {
+          "name": "Finance",
+          "file": "faq/finance.csv",
+          "rows": 28
+        },
+        {
+          "name": "School Holidays",
+          "file": "faq/school-holidays.csv",
+          "rows": 25
+        },
+        {
+          "name": "Weekly Deals",
+          "file": "faq/weekly-deals.csv",
+          "rows": 24
+        },
+        {
+          "name": "Saftey",
+          "file": "faq/saftey.csv",
+          "rows": 22
+        },
+        {
+          "name": "JD",
+          "file": "faq/jd.csv",
+          "rows": 1
+        },
+        {
+          "name": "Gift Vouchers",
+          "file": "faq/gift-vouchers.csv",
+          "rows": 21
+        }
+      ]
+    },
+    "menu": {
+      "sheetId": "1DLzTBZZZU2c4M0RWf4x_Ufhzg7csLo2Z",
+      "downloadedAt": "2026-11-28T00:12:27.042Z",
+      "sha256": "73b7b7c5f6642dfe04109b25864713200ad946f5d1e182147db4aa5f06010c65",
+      "tabs": [
+        {
+          "name": "Food Items",
+          "file": "menu/food-items.csv",
+          "rows": 31
+        },
+        {
+          "name": "Menu Notes",
+          "file": "menu/menu-notes.csv",
+          "rows": 11
+        }
+      ]
+    },
+    "hours": {
+      "sheetId": "1o3z9FZwbVIZx6ophwrLKPvHml-1NsP6Sot_fJhgNYlE",
+      "downloadedAt": "2026-11-28T00:12:27.057Z",
+      "sha256": "2ec311e52f4645327c984c433db9246f34f9471fc3e27622f010dd132d9ba688",
+      "tabs": [
+        {
+          "name": "2027",
+          "file": "hours/2027.csv",
+          "rows": 366
+        },
+        {
+          "name": "2026",
+          "file": "hours/2026.csv",
+          "rows": 366
+        },
+        {
+          "name": "2025",
+          "file": "hours/2025.csv",
+          "rows": 366
+        },
+        {
+          "name": "2024",
+          "file": "hours/2024.csv",
+          "rows": 367
+        },
+        {
+          "name": "2023",
+          "file": "hours/2023.csv",
+          "rows": 492
+        },
+        {
+          "name": "2022",
+          "file": "hours/2022.csv",
+          "rows": 123
+        }
+      ]
+    }
+  }
+}

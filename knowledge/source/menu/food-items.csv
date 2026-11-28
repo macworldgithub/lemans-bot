@@ -1,0 +1,31 @@
+Category,Food Item,Description / Ingredients,Price (AUD),Dietary / Other Notes
+Pizzas,Garlic Focaccia,"Garlic, cheese, oregano",18,Vegetarian; vegan
+Pizzas,Margherita,"Napoli, cheese, oregano",20,Vegetarian; vegan
+Pizzas,Hawaiian,"Napoli, cheese, ham, pineapple",21
+Pizzas,Aussie,"Napoli, cheese, ham, egg",21
+Pizzas,Pepperoni,"Napoli, cheese, salami",21
+Pizzas,Capricciosa,"Napoli, cheese, ham, mushroom, olives, anchovies",21
+Pizzas,Vegetarian,"Napoli, cheese, mushroom, capsicum, onion, olives",21,Vegetarian; vegan
+Pizzas,BBQ Meatlovers,"Napoli, cheese, ham, salami, bacon, beef, BBQ sauce",21
+Pizzas,House Special,"Napoli, cheese, ham, mushroom, capsicum, olives",21
+Pizzas,Mexicana,"Napoli, cheese, salami, mushroom, capsicum, chilli flakes",21
+Pizzas,BBQ Chicken,"Napoli, cheese, chicken, BBQ sauce",21,Halal
+Pizzas,Mushroom,"Napoli, cheese, mushroom",21,Vegetarian; vegan
+Burgers,The Cheese,"Beef, mustard, ketchup, cheese",19
+Burgers,Son of a Bun,"Beef, lettuce, tomato, cheese, mayo and ketchup",21
+Burgers,Chicken Run,"Chicken, cheese, lettuce, tomato, ranch, BBQ",21,Halal
+Burgers,You're Not on Fire Ricky Bobby!,"Chicken, cheese, spicy mayo, jalapenos, shredded lettuce",21,Halal
+Burgers,The Herbivore,"Veggie patty, lettuce, tomato, vegan aioli",21,Vegetarian; vegan; halal
+Burgers,No Regrets,"3 x beef, 3 x bacon, BBQ sauce and cheese",29
+Kids Meals,Kids Pizza,Hawaiian or Margherita,15,Vegetarian option; halal
+Kids Meals,Chicken Nuggets,6 chicken nuggets,15,Halal
+Kids Meals,Arancini Balls,3 arancini balls,15,Vegetarian; vegan; halal
+Kids Meals,Fish & Chips,,15,Halal
+Favourites,Boneless Chicken,Chicken breast pieces served with BBQ sauce,17,Halal
+Favourites,Arancini Balls,4 pumpkin and sage arancini balls,9,Vegetarian; vegan; halal
+Favourites,Hot Dog & Chips,"Crispy fried frankfurt hot dog with ketchup and mustard, served with hot chips",14,Add cheese: extra $1
+Favourites,Chips (Small),,8,Vegetarian; vegan; halal
+Favourites,Chips (Large),,13,Vegetarian; vegan; halal
+Favourites,Loaded Fries,"Bacon, cheese and BBQ sauce",14
+Favourites,Cauliflower Bites,Served with vegan aioli,11,Vegetarian; vegan; halal
+Favourites,Fish & Chips,Served with tartar sauce,16,Halal

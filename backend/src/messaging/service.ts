@@ -224,7 +224,7 @@ export class MessagingService {
     const body =
       draft.purpose === 'booking'
         ? `Le Mans Entertainment: Book your casual visit, go-karts, VR or laser tag online here: ${this.bookingUrl}`
-        : `Le Mans Entertainment: We are at 11-55 Waterview Close, Dandenong South VIC 3175: ${this.mapsUrl}`;
+        : `Le Mans Entertainment: We are at 55 Waterview Close, Dandenong South VIC 3175: ${this.mapsUrl}`;
 
     try {
       const sendResult = await this.providerRequest({

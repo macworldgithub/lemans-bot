@@ -1,8 +1,9 @@
 # LeMans Voice Agent
 
 AI receptionist ("Chloe") for LeMans Entertainment. Answers callers about activities, ages,
-prices, hours and bookings from the knowledge base, takes callback leads, transfers to staff
-and hangs up cleanly. Runs on the web demo today; the phone line (PBXware → SIP) is phase 2.
+prices, hours and bookings from LeMans's own knowledge base (three Google Sheets: ~820 questions,
+the food menu and a day-by-day opening-hours calendar), takes callback leads, transfers to staff
+and hangs up cleanly.
 
 ```
 Browser demo (React) ──WebRTC──▶ LiveKit Server ◀── Agent worker (Node, @livekit/agents)
@@ -17,11 +18,28 @@ Monitor page ◀──SSE── Express API ◀───────────
 |---|---|
 | `backend/src/agent` | LiveKit agent worker: pipeline, prompt, tools, call handling |
 | `backend/src/api` | Express API: room tokens, agent events, monitor feed, MongoDB |
-| `backend/src/knowledge` | Loads `knowledge/*.csv` into the system prompt |
-| `knowledge/` | Knowledge base sheets (edit these; next call picks them up) |
+| `backend/src/knowledge` | Knowledge base: sheet sync and build, hybrid search (semantic + keyword), hours calendar, menu |
+| `knowledge/` | LeMans's knowledge base, compiled for the agent (see [knowledge/README.md](knowledge/README.md)) |
 | `frontend/` | React + Vite + Tailwind: demo call page `/` and call monitor `/monitor` |
 | `docs/PLAN.md` | Architecture decisions and to-do list |
-| `archive/` | Previous implementation (Asterisk ARI), kept for reference |
+| `archive/` | Previous implementation (Asterisk ARI) and the v1 CSV knowledge base, kept for reference |
+
+## Knowledge base
+
+Chloe answers from LeMans's own sheets. To pull their latest changes:
+
+```bash
+npm run kb:sync              # download all three sheets, rebuild, add phrasings and vectors for new questions
+npm run kb:sync -- hours     # opening hours only (safe for cron)
+```
+
+Then read `knowledge/REVIEW.md` (misaligned rows, contradictions, unanswered questions and every answer
+that differs from the sheet) and commit `knowledge/`. The agent picks up the change on the next call.
+
+Each call gets a short fact card plus the next 7 days of opening hours; each caller turn gets a note with
+the 1–3 matching answers from LeMans, the hours for any dates mentioned and matching menu items, found by
+hybrid semantic + keyword search (about 4 ms plus one cached embedding request). Details, measurements and
+the cleaning rules: [knowledge/README.md](knowledge/README.md).
 
 ## Run locally
 
@@ -81,8 +99,9 @@ Back to the old bot: in `pjsip_lemans.conf` swap the two `context=` lines of `[t
 
 | Command | What it checks | Needs |
 |---|---|---|
-| `npm test` | Backend unit tests (knowledge loader, API, call store, transfers) + frontend build | nothing |
-| `npm run test:agent` | Chloe's behaviour against the real OpenAI model, judged by an LLM: hours, prices, no corporate quotes, no medical clearance, transfers, after-hours leads, hang-up | OpenAI key (~cents) |
+| `npm test` | Backend unit tests (knowledge build and retrieval accuracy, API, call store, transfers) + frontend build | nothing |
+| `npm run kb:eval` | Retrieval accuracy on 842 independently written caller lines | OpenAI key only for new lines |
+| `npm run test:agent` | Chloe's behaviour against the real OpenAI model, judged by an LLM: calendar hours, client prices and rules, menu, no invented party or corporate prices, no medical clearance, transfers, after-hours leads, hang-up | OpenAI key (~cents) |
 | `npm run test:e2e` | Real voice calls in a browser with a fake microphone, on whichever pipeline the agent runs: hours question → answer → goodbye → hang-up; silent caller → check-in → hang-up; monitor page; kids party price; corporate (no rate, transfer or callback); pregnant caller not cleared; callback lead saved; caller interrupts Chloe | `npm run dev` running, all keys (~7 min) |
 
 Generate the fake-caller recordings once with `npm --prefix frontend run e2e:audio`. To test a stack on
@@ -111,6 +130,9 @@ GPT-Live is newer and less predictable than the other two pipelines, so the agen
 | Often says goodbye without delegating the hang-up | After each Chloe line a quick `gpt-4.1-mini` check asks "is the call finished?"; if yes and nobody speaks for 5 s, the agent hangs up |
 | Splits one caller sentence into several pieces | Transcript joins everything the caller says until Chloe replies into one line |
 | Voice model cannot see tools | Separate voice and backend instructions (`buildLiveInstructions` in `prompt.ts`) |
+| Voice instructions cannot change after the call starts | Le Mans's matching answers, hours and menu items are appended as silent notes while the caller is still talking (`knowledge note added` in the log); the back office answers "look up" delegations with `search_knowledge` |
+| Caller transcript sometimes drops words ("open on Saturday" → "open") | Knowledge notes also use earlier lines; the voice model hears the audio itself |
+| Sometimes says "I'll put you through" without delegating the transfer (1 of 4 corporate test calls on 2026-11-28) | Not guarded yet; a check like the hang-up guard could ask it to delegate |
 | Cannot run text-only tests | Behaviour is tested with real voice calls (`npm run test:e2e`) |
 
 Delegations and the tools they ran are logged by the agent (`GPT-Live delegated`, `tool ran`).
