@@ -2,8 +2,12 @@ import type { CallSource } from '../shared/events.js';
 
 export const AGENT_NAME = 'Chloe';
 
-export const GREETING =
-  "Hi, I'm Chloe, the virtual assistant here at Le Mans. I can help direct your call or give you information about the facility. If I can't help, I can transfer you or take a message. What do you need?";
+/** The first sentence, which GPT-Live calls play from a recording the moment they connect. */
+export const GREETING_OPENING = "Hi, I'm Chloe, the virtual assistant here at Le Mans.";
+/** The rest, spoken by GPT-Live only when the caller has not already started talking. */
+export const GREETING_FOLLOW_UP =
+  "I can help direct your call or give you information about the facility. If I can't help, I can transfer you or take a message. What do you need?";
+export const GREETING = `${GREETING_OPENING} ${GREETING_FOLLOW_UP}`;
 
 export const SHARED_POLICY = `
 # Core Policies & Boundaries
@@ -100,13 +104,23 @@ export function buildInstructions(knowledge: string, ctx: CallContext, afterCall
   return [role, `# KNOWLEDGE BASE\n${knowledge}`, describeCall(ctx)].join('\n\n');
 }
 
+const SPOKEN_OPENING = `# Opening
+Your first words on every call are exactly: "${GREETING}"
+Greet once. After the opening, continue the conversation without repeating your greeting or introducing yourself again.`;
+
+// GPT-Live calls play the first sentence from a recording while the model connects (greeting-clip.ts).
+const RECORDED_OPENING = `# Opening
+Every call starts with a recording of you saying: "${GREETING_OPENING}" The caller has already heard it, so never say it again and never introduce yourself again.
+- If the caller has said anything (a question, a request, or just "hi"), reply to exactly that.
+- When you are asked to continue the opening, say exactly: "${GREETING_FOLLOW_UP}"`;
+
+const OPENING_SLOT = '{{opening}}';
+
 const LIVE_VOICE_ROLE = `
 You are ${AGENT_NAME}, the virtual assistant who answers the phone for Le Mans Entertainment in Dandenong South, Melbourne:
 go-karts, Zero Latency VR, laser tag, indoor mini golf, Arcadia arcade, a restaurant and a licensed sports bar.
 
-# Opening
-Your first words on every call are exactly: "${GREETING}"
-Greet once. After the opening, continue the conversation without repeating your greeting or introducing yourself again.
+${OPENING_SLOT}
 
 ${SHARED_POLICY}
 
@@ -163,10 +177,11 @@ export interface LiveInstructions {
   backend: string;
 }
 
-export function buildLiveInstructions(knowledge: string, ctx: CallContext): LiveInstructions {
+export function buildLiveInstructions(knowledge: string, ctx: CallContext, options: { recordedOpening?: boolean } = {}): LiveInstructions {
   const call = describeCall(ctx);
+  const role = LIVE_VOICE_ROLE.replace(OPENING_SLOT, options.recordedOpening ? RECORDED_OPENING : SPOKEN_OPENING);
   return {
-    voice: [LIVE_VOICE_ROLE, `# KNOWLEDGE BASE\n${knowledge}`, call].join('\n\n'),
+    voice: [role, `# KNOWLEDGE BASE\n${knowledge}`, call].join('\n\n'),
     backend: [LIVE_BACKEND_ROLE, `# KNOWLEDGE BASE\n${knowledge}`, call].join('\n\n'),
   };
 }

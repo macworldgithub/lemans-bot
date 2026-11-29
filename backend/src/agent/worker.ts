@@ -1,3 +1,6 @@
+// Must stay the first import: it sizes Node's thread pool before anything uses it.
+import { THREADPOOL_SIZE } from './threadpool.js';
+
 import { fileURLToPath } from 'node:url';
 
 import { cli, defineAgent, log, ServerOptions, voice, type JobContext, type JobProcess, type llm, type VAD } from '@livekit/agents';
@@ -14,7 +17,8 @@ import { NOTICE_TOPIC, type CallSource, type LookupEvent, type TranscriptEvent }
 import { createClosingJudge } from './closing.js';
 import { backendMessageText, knowledgeLookup, toolLookup, type LookupDraft } from './lookups.js';
 import { buildSessionOptions } from './pipeline.js';
-import { buildInstructions, buildLiveInstructions } from './prompt.js';
+import { loadGreetingClip, type GreetingClip } from './greeting-clip.js';
+import { buildInstructions, buildLiveInstructions, GREETING_OPENING } from './prompt.js';
 import { createKnowledgeProvider, Receptionist, takeSmsConsent } from './receptionist.js';
 import { promisedDepartment, promisesTransfer, transferReason } from './transfer-promise.js';
 import { EventReporter } from './reporter.js';
@@ -74,7 +78,16 @@ const AFTER_HOURS_TRANSFER =
 export default defineAgent({
   // Only GPT-Live needs a VAD in the session (for barge-in); load it once per process.
   prewarm: async (proc: JobProcess) => {
-    if (config.AGENT_PIPELINE === 'live') proc.userData.vad = await silero.VAD.load();
+    if (config.AGENT_PIPELINE === 'live') {
+      proc.userData.vad = await silero.VAD.load();
+      // A missing or stale recording only means GPT-Live speaks the whole greeting itself.
+      try {
+        proc.userData.greetingClip = loadGreetingClip(GREETING_OPENING);
+        if (!proc.userData.greetingClip) log().warn('no recorded greeting (assets/greeting-opening.wav); GPT-Live will say it');
+      } catch (err) {
+        log().warn({ err: (err as Error).message }, 'recorded greeting unusable; GPT-Live will say it');
+      }
+    }
   },
   entry: async (ctx: JobContext) => {
     const logger = log().child({ room: ctx.room.name });
@@ -92,7 +105,7 @@ export default defineAgent({
     const startedAt = Date.now();
     reporter.send({ type: 'call-started', callId, source, callerNumber, startedAt });
     const maskedCaller = callerNumber ? `${callerNumber.slice(0, 4)}***` : undefined;
-    logger.info({ source, caller: maskedCaller }, 'call started');
+    logger.info({ source, caller: maskedCaller, threadpool: THREADPOOL_SIZE }, 'call started');
 
     const notify = (payload: object) =>
       ctx.room.localParticipant
@@ -378,7 +391,8 @@ export default defineAgent({
     // Core facts + this week's opening hours. Everything else is looked up per question.
     const knowledge = kb.promptKnowledge(instructionArgs.now, config.TIMEZONE);
     showLookup({ kind: 'card', text: knowledge, sent: true });
-    const liveInstructions = live ? buildLiveInstructions(knowledge, instructionArgs) : undefined;
+    const greetingClip = live ? (ctx.proc.userData.greetingClip as GreetingClip | undefined) : undefined;
+    const liveInstructions = live ? buildLiveInstructions(knowledge, instructionArgs, { recordedOpening: Boolean(greetingClip) }) : undefined;
     const instructions = liveInstructions?.voice ?? buildInstructions(knowledge, instructionArgs, afterCallSms);
 
     session = new voice.AgentSession<CallUserData>(
@@ -594,7 +608,8 @@ export default defineAgent({
             },
           })
         : undefined;
-    const agent = new Receptionist(instructions, config.AGENT_PIPELINE === 'cascade' ? 'say' : 'generate', afterCallSms, knowledgeNote);
+    const greetingMode = config.AGENT_PIPELINE === 'cascade' ? 'say' : greetingClip ? 'clip' : 'generate';
+    const agent = new Receptionist(instructions, greetingMode, afterCallSms, knowledgeNote, greetingClip);
     await session.start({ agent, room: ctx.room, inputOptions: { closeOnDisconnect: true } });
 
     if (live) {

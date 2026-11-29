@@ -1,7 +1,15 @@
 import { llm, log, voice } from '@livekit/agents';
 
 import type { ConversationTurn, Embedder, KnowledgeBase, KnowledgeTrace } from '../knowledge/index.js';
-import { GREETING } from './prompt.js';
+import {
+  clipFrames,
+  ensureFirstAnswer,
+  runClipGreeting,
+  waitForLiveStart,
+  type GreetingClip,
+  type LiveSessionEvents,
+} from './greeting-clip.js';
+import { GREETING, GREETING_FOLLOW_UP, GREETING_OPENING } from './prompt.js';
 import type { CallState } from './state.js';
 
 import {
@@ -93,11 +101,17 @@ export function takeSmsConsent(state: CallState, run: voice.RunContext<CallUserD
 /**
  * say: fixed greeting through TTS, starts instantly (no LLM round trip).
  * generate: speech-to-speech models have no separate TTS, so the model speaks it.
+ * clip: GPT-Live plays the recorded opening at once, then the model carries on (greetWithClip).
  * none: text-only tests.
  */
 const GREETING_ATTEMPTS = 2;
+/** Longest wait for GPT-Live to start before the rest of the greeting is queued anyway. */
+const LIVE_START_TIMEOUT_MS = 8_000;
+/** Longest wait for the rest of the greeting to start once requested. */
+const FOLLOW_UP_START_TIMEOUT_MS = 8_000;
+const FOLLOW_UP_INSTRUCTION = `Continue your opening with exactly: "${GREETING_FOLLOW_UP}" The caller already heard "${GREETING_OPENING}", so do not greet them or introduce yourself again.`;
 
-export type GreetingMode = 'say' | 'generate' | 'none';
+export type GreetingMode = 'say' | 'generate' | 'clip' | 'none';
 
 export class Receptionist extends voice.Agent<CallUserData> {
   private greetingRequested = false;
@@ -110,6 +124,8 @@ export class Receptionist extends voice.Agent<CallUserData> {
     private readonly afterCallSms = false,
     /** Text pipelines (cascade) add Le Mans's matching answers to each turn; speech models use tools. */
     private readonly knowledge?: KnowledgeProvider,
+    /** The recorded opening for greeting mode 'clip'. */
+    private readonly clip?: GreetingClip,
   ) {
     super({
       instructions,
@@ -147,9 +163,138 @@ export class Receptionist extends voice.Agent<CallUserData> {
     if (this.greetingRequested) return;
     this.greetingRequested = true;
     if (this.greeting === 'say') this.session.say(GREETING);
-    else if (this.greeting === 'generate') void this.greet().catch(() => {
+    else if (this.greeting === 'clip' && this.clip) void this.greetWithClip(this.clip).catch(() => {
       log().warn({ code: 'greeting_failed' }, 'Greeting could not be completed');
     });
+    else if (this.greeting === 'generate' || this.greeting === 'clip') void this.greet().catch(() => {
+      log().warn({ code: 'greeting_failed' }, 'Greeting could not be completed');
+    });
+  }
+
+  /**
+   * The recorded opening plays the moment the call starts, while GPT-Live connects (3-6 s). The
+   * caller's audio queues up for the model meanwhile, so an early question is answered once it is
+   * ready. A caller who stays silent hears the rest of the greeting straight after the clip: it is
+   * requested from GPT-Live directly (not through the session queue, which would wait for the clip
+   * to finish) about a second before the clip ends.
+   */
+  private async greetWithClip(clip: GreetingClip): Promise<void> {
+    const session = this.session;
+    const live = this.duplexSession as unknown as LiveSessionEvents & { appendCommentary(text: string): void };
+    const startedAt = Date.now();
+    let clipStartedAt = startedAt;
+    let callerSpoke = session.userState === 'speaking';
+    let clipCreated = false;
+    let followUpRequested = false;
+    let spokeDuringFollowUp = false;
+    let bindFollowUp: ((handle: voice.SpeechHandle | undefined) => void) | undefined;
+    let replied = false; // a model reply other than the clip and the follow-up
+    const wake = new Set<() => void>();
+    const wakeAll = () => {
+      for (const fn of [...wake]) fn();
+    };
+    const onUser = (event: voice.UserStateChangedEvent) => {
+      if (event.newState === 'speaking') {
+        callerSpoke = true;
+        if (followUpRequested) spokeDuringFollowUp = true;
+      }
+      wakeAll();
+    };
+    const onSpeech = (event: voice.SpeechCreatedEvent) => {
+      if (!clipCreated) return; // the clip itself
+      if (bindFollowUp) bindFollowUp(event.speechHandle);
+      else replied = true;
+      wakeAll();
+    };
+    /** Resolves on the next caller or reply change, or after `ms`. */
+    const nextChange = (ms: number) => new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        wake.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      wake.add(done);
+    });
+    // How long the websocket took to open, from GPT-Live's connection metric.
+    let liveSocketMs: number | undefined;
+    const onLiveMetrics = (metrics: { acquireTimeMs?: number }) => {
+      if (metrics.acquireTimeMs !== undefined && liveSocketMs === undefined) liveSocketMs = Math.round(metrics.acquireTimeMs);
+    };
+    const liveMetrics = live as unknown as { on(e: 'metrics_collected', l: typeof onLiveMetrics): unknown; off(e: 'metrics_collected', l: typeof onLiveMetrics): unknown };
+    liveMetrics.on('metrics_collected', onLiveMetrics);
+    session.on(voice.AgentSessionEventTypes.UserStateChanged, onUser);
+    session.on(voice.AgentSessionEventTypes.SpeechCreated, onSpeech);
+    let liveReadyMs: number | undefined;
+    let followUpRequestedMs: number | undefined;
+    try {
+      const outcome = await runClipGreeting({
+        playClip: async () => {
+          // Not interruptible: it is one short sentence, and the caller's words still reach the model.
+          const speech = session.say(clip.text, { audio: clipFrames(clip), allowInterruptions: false });
+          clipCreated = true;
+          clipStartedAt = Date.now();
+          await speech.waitForPlayout();
+        },
+        clipRemainingMs: () => clip.ms - (Date.now() - clipStartedAt),
+        liveReady: async () => {
+          await waitForLiveStart(live, LIVE_START_TIMEOUT_MS);
+          liveReadyMs = Date.now() - startedAt;
+        },
+        callerSpoke: () => callerSpoke,
+        stopped: () => this.greetingExited,
+        sayFollowUp: async () => {
+          const handle = new Promise<voice.SpeechHandle | undefined>((resolve) => {
+            const timer = setTimeout(() => resolve(undefined), FOLLOW_UP_START_TIMEOUT_MS);
+            bindFollowUp = (h) => {
+              clearTimeout(timer);
+              bindFollowUp = undefined;
+              resolve(h);
+            };
+          });
+          followUpRequested = true;
+          followUpRequestedMs = Date.now() - startedAt;
+          live.appendCommentary(`Immediately follow the instruction below. Do not wait for the caller to speak first. After that, pause and listen.
+
+${FOLLOW_UP_INSTRUCTION}`);
+          const speech = await handle;
+          bindFollowUp = undefined;
+          if (!speech) {
+            log().warn({ timeoutMs: FOLLOW_UP_START_TIMEOUT_MS }, 'rest of the greeting did not start');
+            return;
+          }
+          await speech.waitForPlayout().catch(() => undefined);
+        },
+        wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      });
+      log().info({ outcome, clipMs: clip.ms, liveSocketMs, liveReadyMs, followUpRequestedMs }, 'opening played');
+      // A caller who spoke before or during the greeting must not be left waiting for an answer.
+      if (outcome === 'stopped' || (outcome === 'followed_up' && !spokeDuringFollowUp)) return;
+      const answer = await ensureFirstAnswer({
+        callerFinished: async () => {
+          // Bounded: a caller talking on and on still gets an answer once they pause.
+          const until = Date.now() + 20_000;
+          while (session.userState === 'speaking' && !this.greetingExited && Date.now() < until) await nextChange(until - Date.now());
+        },
+        replyStarted: async (ms) => {
+          if (!replied) await nextChange(ms);
+          return replied;
+        },
+        callerSpeaking: () => session.userState === 'speaking',
+        stopped: () => this.greetingExited,
+        askForAnswer: () => {
+          session.generateReply({
+            instructions: 'Answer what the caller just said, directly and briefly. They already heard your greeting, so do not greet them or introduce yourself again.',
+          });
+        },
+      });
+      log().info({ answer }, 'early caller answered');
+    } finally {
+      bindFollowUp = undefined;
+      liveMetrics.off('metrics_collected', onLiveMetrics);
+      session.off(voice.AgentSessionEventTypes.UserStateChanged, onUser);
+      session.off(voice.AgentSessionEventTypes.SpeechCreated, onSpeech);
+    }
   }
 
   override async onExit(): Promise<void> {
@@ -162,10 +307,14 @@ export class Receptionist extends voice.Agent<CallUserData> {
    * Wait for that request to finish before considering a retry. Never queue a
    * second greeting once the caller or agent has started the conversation.
    */
-  private async greet(): Promise<void> {
+  private async greet(
+    instructions = `Greet the caller once with: "${GREETING}" Do not repeat a greeting already spoken.`,
+    /** Carrying on after the recorded opening, which is already in the history. */
+    continuing = false,
+  ): Promise<void> {
     const session = this.session;
-    let conversationStarted = session.agentState === 'speaking' || session.userState === 'speaking' ||
-      session.history.items.some(item => item.type === 'message' && (item.role === 'user' || item.role === 'assistant'));
+    let conversationStarted = session.userState === 'speaking' || (!continuing && (session.agentState === 'speaking' ||
+      session.history.items.some(item => item.type === 'message' && (item.role === 'user' || item.role === 'assistant'))));
     const onUser = (event: voice.UserStateChangedEvent) => {
       if (event.newState === 'speaking') conversationStarted = true;
     };
@@ -183,7 +332,7 @@ export class Receptionist extends voice.Agent<CallUserData> {
     try {
       for (let attempt = 0; attempt < GREETING_ATTEMPTS; attempt++) {
         if (this.greetingExited || conversationStarted) return;
-        const speech = session.generateReply({ instructions: `Greet the caller once with: "${GREETING}" Do not repeat a greeting already spoken.` });
+        const speech = session.generateReply({ instructions });
         try { await speech.waitForPlayout(); } catch { /* Check the handle's actual result below. */ }
         if (!speech.exception() || speech.interrupted) return;
       }
