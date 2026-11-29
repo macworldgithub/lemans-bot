@@ -1,6 +1,9 @@
 import { EventEmitter } from 'node:events';
 
-import type { AgentEvent, CallSource, LeadInfo, MonitorEvent, TranscriptEvent, TransferInfo, TurnMetrics } from '../shared/events.js';
+import type { AgentEvent, CallSource, LeadInfo, LookupEvent, MonitorEvent, TranscriptEvent, TransferInfo, TurnMetrics } from '../shared/events.js';
+
+/** Lookup cards kept per call (a long call adds a few per caller turn). */
+const MAX_LOOKUPS = 300;
 
 export interface TranscriptLine {
   id: string;
@@ -22,6 +25,8 @@ export interface CallRecord {
   leads: LeadInfo[];
   transfers: TransferInfo[];
   metrics: (TurnMetrics & { ts: number })[];
+  /** What Chloe was handed for her answers (missing on calls stored before lookups existed). */
+  lookups: LookupEvent[];
 }
 
 /** Same reducer as the browser, so a snapshot rebuilds the exact live view. */
@@ -66,7 +71,14 @@ export class CallStore extends EventEmitter<{ event: [MonitorEvent]; ended: [Cal
   }
 
   apply(event: AgentEvent): void {
-    const callId = event.type === 'transcript' ? event.event.callId : event.type === 'transfer' ? event.transfer.callId : event.callId;
+    const callId =
+      event.type === 'transcript'
+        ? event.event.callId
+        : event.type === 'transfer'
+          ? event.transfer.callId
+          : event.type === 'lookup'
+            ? event.lookup.callId
+            : event.callId;
 
     if (event.type === 'call-started') {
       this.calls.set(callId, {
@@ -78,6 +90,7 @@ export class CallStore extends EventEmitter<{ event: [MonitorEvent]; ended: [Cal
         leads: [],
         transfers: [],
         metrics: [],
+        lookups: [],
       });
       this.trim();
     }
@@ -94,6 +107,10 @@ export class CallStore extends EventEmitter<{ event: [MonitorEvent]; ended: [Cal
         break;
       case 'metrics':
         call.metrics.push({ ...event.metrics, ts: event.ts });
+        break;
+      case 'lookup':
+        if (call.lookups.length >= MAX_LOOKUPS) return;
+        call.lookups.push(event.lookup);
         break;
       case 'call-ended':
         if (call.endedAt) return; // duplicate end

@@ -3,6 +3,7 @@ import Notice from '../components/Notice';
 import Orb from '../components/Orb';
 import StatusBadge from '../components/StatusBadge';
 import TranscriptLog from '../components/TranscriptLog';
+import { useStoredFlag } from '../hooks/useStoredFlag';
 import { useVoiceCall } from '../hooks/useVoiceCall';
 import { downloadText, fileStamp, toPlainText } from '../lib/transcript';
 
@@ -16,6 +17,8 @@ const linkBtn =
 export default function DemoPage() {
   const call = useVoiceCall();
   const inCall = call.phase === 'connecting' || call.phase === 'active';
+  // Cards with what Chloe was handed for each answer (knowledge found, tool results).
+  const [showLookups, setShowLookups] = useStoredFlag('lemans.demo.showLookups', true);
 
   const download = () =>
     downloadText(`lemans-transcript-${fileStamp(new Date())}.txt`, toPlainText(call.lines, call.startedAt, NAMES));
@@ -27,7 +30,9 @@ export default function DemoPage() {
         <div className="mt-1 text-[0.85rem] text-muted">AI Receptionist — POC Demo</div>
       </header>
 
-      <main className="w-full max-w-[640px] rounded-[20px] border border-line bg-card p-9 shadow-[0_32px_64px_-16px_rgba(0,0,0,0.6)] backdrop-blur-lg max-sm:p-6">
+      <main
+        className={`w-full ${showLookups ? 'max-w-[780px]' : 'max-w-[640px]'} rounded-[20px] border border-line bg-card p-9 shadow-[0_32px_64px_-16px_rgba(0,0,0,0.6)] backdrop-blur-lg max-sm:p-6`}
+      >
         <div className="mb-8 flex justify-center">
           <Orb state={call.orb} />
         </div>
@@ -60,7 +65,16 @@ export default function DemoPage() {
           <section className="mt-6 flex flex-col gap-2">
             <div className="flex items-center justify-between text-[0.68rem] tracking-[1px] text-muted uppercase">
               <span>Live transcript</span>
-              <span className="flex gap-3.5">
+              <span className="flex items-center gap-3.5">
+                <label className="flex cursor-pointer items-center gap-1.5 hover:text-fg">
+                  <input
+                    type="checkbox"
+                    checked={showLookups}
+                    onChange={(e) => setShowLookups(e.target.checked)}
+                    className="accent-brand"
+                  />
+                  Show lookups
+                </label>
                 <button type="button" onClick={download} className={linkBtn}>
                   Download
                 </button>
@@ -71,10 +85,11 @@ export default function DemoPage() {
             </div>
             <TranscriptLog
               lines={call.lines}
+              lookups={showLookups ? call.lookups : undefined}
               startedAt={call.startedAt}
               names={NAMES}
               emptyText="Conversation will appear here as it happens"
-              className="h-[340px]"
+              className={showLookups ? 'h-[520px]' : 'h-[340px]'}
             />
           </section>
         )}

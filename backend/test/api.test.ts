@@ -61,6 +61,29 @@ describe('API', () => {
     expect(res.body.calls[0]).toMatchObject({ callId: 'web-1', lines: [{ text: 'hello', final: true }] });
   });
 
+  it('accepts lookup cards and rejects malformed ones', async () => {
+    const { app } = setup();
+    const post = (body: object, status: number) =>
+      request(app).post('/internal/events').set('x-internal-secret', config.INTERNAL_API_SECRET).send(body).expect(status);
+    await post({ type: 'call-started', callId: 'web-2', source: 'web', startedAt: 1 }, 204);
+    const lookup = {
+      callId: 'web-2',
+      id: 'k1',
+      kind: 'note',
+      query: 'how much is putt putt',
+      mode: 'hybrid',
+      matches: [{ id: 'faq-1', topic: 'Mini Golf', q: 'How much is mini golf?', a: '$24 per person.', score: 0.71, status: 'given' }],
+      text: 'Le Mans answers...',
+      sent: true,
+      ms: 312,
+      ts: 2,
+    };
+    await post({ type: 'lookup', lookup }, 204);
+    await post({ type: 'lookup', lookup: { ...lookup, id: 'k2', kind: 'gossip' } }, 400);
+    const res = await request(app).get('/api/calls').expect(200);
+    expect(res.body.calls[0].lookups).toEqual([lookup]);
+  });
+
   it('protects private read routes when staff access key is configured', async () => {
     const { app } = setup({ STAFF_API_KEY: 'staff-secret-key-123' });
     await request(app).get('/api/calls').expect(401);

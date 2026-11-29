@@ -1,19 +1,32 @@
 import { useLayoutEffect, useRef } from 'react';
 
-import { DEFAULT_NAMES, formatStamp, type SpeakerNames, type TranscriptLine } from '../lib/transcript';
+import {
+  DEFAULT_NAMES,
+  formatStamp,
+  mergeTimeline,
+  type LookupEvent,
+  type SpeakerNames,
+  type TranscriptLine,
+} from '../lib/transcript';
+import LookupCard from './LookupCard';
 
 interface TranscriptLogProps {
   lines: TranscriptLine[];
+  /** What Chloe was handed for her answers, shown in time order between the lines. */
+  lookups?: LookupEvent[];
   startedAt: number | null;
   names?: SpeakerNames;
   emptyText: string;
   className?: string;
 }
 
+const NO_LOOKUPS: LookupEvent[] = [];
+
 const STICK_THRESHOLD_PX = 60;
 
 export default function TranscriptLog({
   lines,
+  lookups = NO_LOOKUPS,
   startedAt,
   names = DEFAULT_NAMES,
   emptyText,
@@ -26,14 +39,15 @@ export default function TranscriptLog({
   useLayoutEffect(() => {
     const el = ref.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [lines]);
+  }, [lines, lookups]);
 
   const onScroll = () => {
     const el = ref.current;
     if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_THRESHOLD_PX;
   };
 
-  const start = startedAt ?? lines[0]?.ts ?? null;
+  const start = startedAt ?? lines[0]?.ts ?? lookups[0]?.ts ?? null;
+  const items = mergeTimeline(lines, lookups);
 
   return (
     <div
@@ -41,12 +55,21 @@ export default function TranscriptLog({
       onScroll={onScroll}
       className={`flex flex-col gap-2.5 overflow-y-auto rounded-xl border border-line bg-white/[0.03] p-3.5 ${className}`}
     >
-      {lines.length === 0 ? (
+      {items.length === 0 ? (
         <div className="m-auto text-sm text-muted">{emptyText}</div>
       ) : (
-        lines.map((line) => (
-          <Message key={`${line.role}:${line.id}`} line={line} name={names[line.role]} stamp={formatStamp(line.ts, start)} />
-        ))
+        items.map((item) =>
+          item.type === 'line' ? (
+            <Message
+              key={`${item.line.role}:${item.line.id}`}
+              line={item.line}
+              name={names[item.line.role]}
+              stamp={formatStamp(item.line.ts, start)}
+            />
+          ) : (
+            <LookupCard key={`lookup:${item.lookup.id}`} lookup={item.lookup} stamp={formatStamp(item.lookup.ts, start)} />
+          ),
+        )
       )}
     </div>
   );

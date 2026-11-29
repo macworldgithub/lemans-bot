@@ -11,7 +11,7 @@ import {
 
 import type { BadgeTone } from '../components/StatusBadge';
 import type { OrbState } from '../components/Orb';
-import { applyTranscriptEvent, finalizeAll, type TranscriptLine } from '../lib/transcript';
+import { addLookup, applyTranscriptEvent, finalizeAll, type LookupEvent, type TranscriptLine } from '../lib/transcript';
 
 export type CallPhase = 'idle' | 'connecting' | 'active' | 'ended';
 
@@ -63,6 +63,8 @@ export function useVoiceCall() {
   const [orb, setOrb] = useState<OrbState>('idle');
   const [status, setStatus] = useState<Status>(STATUS.ready);
   const [lines, setLines] = useState<TranscriptLine[]>([]);
+  /** What Chloe was handed for her answers (knowledge notes, tool results), sent by the agent. */
+  const [lookups, setLookups] = useState<LookupEvent[]>([]);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [showTranscript, setShowTranscript] = useState(false);
   const [lead, setLead] = useState<LeadNotice | null>(null);
@@ -104,6 +106,8 @@ export function useVoiceCall() {
     if (roomRef.current) return;
     setPhase('connecting');
     setStatus(STATUS.connecting);
+    // Cleared now, not after connecting: the agent can send its first card before the mic is on.
+    setLookups([]);
 
     const room = new Room({
       adaptiveStream: true,
@@ -138,6 +142,7 @@ export function useVoiceCall() {
           if (notice.type === 'hangup') finish();
           else if (notice.type === 'lead-saved') setLead(notice.lead);
           else if (notice.type === 'transfer') setTransfer(notice.transfer);
+          else if (notice.type === 'lookup' && notice.lookup?.id) setLookups((prev) => addLookup(prev, notice.lookup as LookupEvent));
         } catch {
           // ignore malformed notices
         }
@@ -208,6 +213,7 @@ export function useVoiceCall() {
     orb,
     status,
     lines,
+    lookups,
     startedAt,
     showTranscript,
     lead,

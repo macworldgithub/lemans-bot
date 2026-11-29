@@ -42,6 +42,18 @@ describe('CallStore', () => {
     store.apply(start('c', 3));
     expect(store.list().map((c) => c.callId)).toEqual(['c', 'b']);
   });
+
+  it('keeps lookup cards on their call and streams them to the monitor', () => {
+    const store = new CallStore();
+    const seen: string[] = [];
+    store.on('event', (e) => seen.push(e.type));
+    store.apply(start('c1'));
+    const lookup = { callId: 'c1', id: 'k1', kind: 'note' as const, query: 'putt putt price', matches: [], text: 'note', sent: true, ts: 2 };
+    store.apply({ type: 'lookup', lookup });
+    store.apply({ type: 'lookup', lookup: { ...lookup, callId: 'ghost', id: 'k2' } });
+    expect(store.get('c1')!.lookups).toEqual([lookup]);
+    expect(seen).toEqual(['call-started', 'lookup']);
+  });
 });
 
 describe('applyTranscript ordering', () => {

@@ -81,6 +81,36 @@ export const agentEventSchema = z.discriminatedUnion('type', [
     }),
     ts: z.number().int().positive(),
   }),
+  z.object({
+    type: z.literal('lookup'),
+    lookup: z.object({
+      callId: z.string().min(1).max(128),
+      id: z.string().min(1).max(64),
+      kind: z.enum(['card', 'note', 'tool', 'backend']),
+      tool: z.string().max(64).optional(),
+      query: z.string().max(500).optional(),
+      mode: z.enum(['hybrid', 'keyword']).optional(),
+      matches: z
+        .array(
+          z.object({
+            id: z.string().max(64),
+            topic: z.string().max(200),
+            q: z.string().max(400),
+            a: z.string().max(1000),
+            score: z.number(),
+            status: z.enum(['given', 'earlier', 'unused']),
+          }),
+        )
+        .max(8)
+        .optional(),
+      hours: z.string().max(1000).optional(),
+      menu: z.string().max(1500).optional(),
+      text: z.string().max(8000).optional(),
+      sent: z.boolean(),
+      ms: z.number().nonnegative().optional(),
+      ts: z.number().int().positive(),
+    }),
+  }),
 ]);
 
 export const leadSchema = z.object({

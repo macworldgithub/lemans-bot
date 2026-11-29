@@ -1,6 +1,6 @@
 import { llm, log, voice } from '@livekit/agents';
 
-import type { ConversationTurn, Embedder, KnowledgeBase } from '../knowledge/index.js';
+import type { ConversationTurn, Embedder, KnowledgeBase, KnowledgeTrace } from '../knowledge/index.js';
 import { GREETING } from './prompt.js';
 import type { CallState } from './state.js';
 
@@ -28,14 +28,23 @@ export const AFTER_HOURS_NOTE = 'Right now the venue is closed, so no one can ta
  */
 export function createKnowledgeProvider(
   kb: KnowledgeBase,
-  options: { timezone: string; embedder?: Embedder; embedTimeoutMs?: number; clock?: () => Date },
+  options: {
+    timezone: string;
+    embedder?: Embedder;
+    embedTimeoutMs?: number;
+    clock?: () => Date;
+    /** Told what each search found and the note it produced (for the demo page and the monitor). */
+    onLookup?: (trace: KnowledgeTrace, note: string | undefined) => void;
+  },
 ): KnowledgeProvider {
   const clock = options.clock ?? (() => new Date());
   return async (turns) => {
     const now = clock();
-    const note = await kb.contextForAsync(turns, { now, timezone: options.timezone, embedder: options.embedder, embedTimeoutMs: options.embedTimeoutMs });
+    const trace = await kb.traceAsync(turns, { now, timezone: options.timezone, embedder: options.embedder, embedTimeoutMs: options.embedTimeoutMs });
     const closed = !kb.calendar.status(now).open;
-    return [note?.text, closed ? AFTER_HOURS_NOTE : undefined].filter(Boolean).join('\n') || undefined;
+    const note = [trace.context?.text, closed ? AFTER_HOURS_NOTE : undefined].filter(Boolean).join('\n') || undefined;
+    if (trace.query) options.onLookup?.(trace, note);
+    return note;
   };
 }
 

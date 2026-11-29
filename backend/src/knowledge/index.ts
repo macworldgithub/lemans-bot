@@ -47,7 +47,29 @@ export interface KnowledgeContext {
   menu: boolean;
   /** Whether semantic search took part (false = keyword search only). */
   semantic: boolean;
+  /** The opening-hours and menu text in the note, when added. */
+  hoursText?: string;
+  menuText?: string;
 }
+
+/** What one lookup searched and found, so the demo page and monitor can show how Chloe got an answer. */
+export interface KnowledgeTrace {
+  /** The caller's line that was searched. */
+  query: string;
+  /** Best candidates first, before the cut-off and the already-given filter. */
+  hits: Hit[];
+  /** Whether semantic search took part (false = keyword search only). */
+  semantic: boolean;
+  /** The caller was giving their name, number or email, so no answers were picked. */
+  details: boolean;
+  /** The note for the model, when anything fitted. */
+  context?: KnowledgeContext;
+  /** Search time in ms, embedding included. */
+  ms: number;
+}
+
+const NO_ANSWER =
+  'No approved answer matches that question. Say which detail you cannot confirm and offer the email customerservice@lemansgokarts.com.au or the team.';
 
 export interface Hit {
   entry: FaqEntry;
@@ -244,6 +266,11 @@ export class KnowledgeBase {
     return `Opening hours: ${lines.map((l) => l.replace(/\.$/, '')).join('. ')}.`;
   }
 
+  /** A caller giving their name, number or email is not asking a question: no FAQ answers then. */
+  private static givesDetails(line: string): boolean {
+    return CONTACT_DETAILS.test(line) && !/\?\s*$/.test(line);
+  }
+
   private userLines(turns: ConversationTurn[]): string[] {
     return turns
       .filter((t) => t.role === 'user' && t.text.trim())
@@ -257,10 +284,8 @@ export class KnowledgeBase {
     hits: Hit[],
     options: { now: Date; timezone?: string; exclude?: Set<string>; maxChars?: number },
   ): KnowledgeContext | undefined {
-    // A caller giving their name, number or email is not asking a question: no FAQ answers then.
-    const givingDetails = CONTACT_DETAILS.test(current) && !/\?\s*$/.test(current);
     // Answers the model already has are dropped after ranking, so a weaker match never moves up.
-    const answers = givingDetails ? [] : this.selectAnswers(hits, current).filter((e) => !options.exclude?.has(e.id));
+    const answers = KnowledgeBase.givesDetails(current) ? [] : this.selectAnswers(hits, current).filter((e) => !options.exclude?.has(e.id));
     const hours = this.hoursFor(current, options.now, earlier[0], options.timezone);
     const menuMatch = this.menu.match(current);
     const menu = menuMatch ? this.menu.context(menuMatch) : undefined;
@@ -282,7 +307,15 @@ export class KnowledgeBase {
       .filter(Boolean)
       .join('\n');
     if (text.length > maxChars) text = `${text.slice(0, maxChars - 3).replace(/\s+\S*$/, '')}...`;
-    return { text, faqIds: kept.map((e) => e.id), hours: Boolean(hours), menu: Boolean(menu), semantic: hits[0]?.dense !== undefined };
+    return {
+      text,
+      faqIds: kept.map((e) => e.id),
+      hours: Boolean(hours),
+      menu: Boolean(menu),
+      semantic: hits[0]?.dense !== undefined,
+      ...(hours ? { hoursText: hours } : {}),
+      ...(menu ? { menuText: menu } : {}),
+    };
   }
 
   /**
@@ -304,15 +337,38 @@ export class KnowledgeBase {
     turns: ConversationTurn[],
     options: { now: Date; timezone?: string; exclude?: Set<string>; maxChars?: number; embedder?: Embedder; embedTimeoutMs?: number },
   ): Promise<KnowledgeContext | undefined> {
+    return (await this.traceAsync(turns, options)).context;
+  }
+
+  /** contextForAsync plus what the search found on the way (candidates, scores, timing). */
+  async traceAsync(
+    turns: ConversationTurn[],
+    options: { now: Date; timezone?: string; exclude?: Set<string>; maxChars?: number; embedder?: Embedder; embedTimeoutMs?: number },
+  ): Promise<KnowledgeTrace> {
+    const started = performance.now();
     const [current, ...earlier] = this.userLines(turns);
-    if (!current || !tokenize(current).length) return undefined;
-    return this.compose(current, earlier, await this.searchHybrid(current, earlier, options.embedder, 8, options.embedTimeoutMs), options);
+    if (!current || !tokenize(current).length) return { query: current ?? '', hits: [], semantic: false, details: false, ms: 0 };
+    const hits = await this.searchHybrid(current, earlier, options.embedder, 8, options.embedTimeoutMs);
+    const context = this.compose(current, earlier, hits, options);
+    return {
+      query: current,
+      hits,
+      semantic: hits[0]?.dense !== undefined,
+      details: KnowledgeBase.givesDetails(current),
+      context,
+      ms: Math.round(performance.now() - started),
+    };
   }
 
   /** Text result for the knowledge search tool. */
   async searchFaq(question: string, now: Date, embedder?: Embedder): Promise<string> {
-    const ctx = await this.contextForAsync([{ role: 'user', text: question }], { now, embedder });
-    return ctx?.text ?? 'No approved answer matches that question. Say which detail you cannot confirm and offer the email customerservice@lemansgokarts.com.au or the team.';
+    return (await this.searchFaqTraced(question, now, embedder)).text;
+  }
+
+  /** The knowledge search tool's result, with what the search found. */
+  async searchFaqTraced(question: string, now: Date, embedder?: Embedder): Promise<{ text: string; trace: KnowledgeTrace }> {
+    const trace = await this.traceAsync([{ role: 'user', text: question }], { now, embedder });
+    return { text: trace.context?.text ?? NO_ANSWER, trace };
   }
 
   /** Venue hours for one date (YYYY-MM-DD) or today. */

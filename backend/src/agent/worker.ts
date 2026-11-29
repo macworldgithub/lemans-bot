@@ -10,8 +10,9 @@ import { config } from '../config.js';
 import { Embedder, KnowledgeBase, type ConversationTurn } from '../knowledge/index.js';
 import { hoursQueryResultSchema } from '../hours/schema.js';
 import { readMessageResult } from '../messaging/schema.js';
-import { NOTICE_TOPIC, type CallSource, type TranscriptEvent } from '../shared/events.js';
+import { NOTICE_TOPIC, type CallSource, type LookupEvent, type TranscriptEvent } from '../shared/events.js';
 import { createClosingJudge } from './closing.js';
+import { backendMessageText, knowledgeLookup, toolLookup, type LookupDraft } from './lookups.js';
 import { buildSessionOptions } from './pipeline.js';
 import { buildInstructions, buildLiveInstructions } from './prompt.js';
 import { createKnowledgeProvider, Receptionist, takeSmsConsent } from './receptionist.js';
@@ -97,6 +98,15 @@ export default defineAgent({
       ctx.room.localParticipant
         ?.publishData(new TextEncoder().encode(JSON.stringify(payload)), { reliable: true, topic: NOTICE_TOPIC })
         .catch((err: Error) => logger.warn({ err: err.message }, 'notice publish failed'));
+
+    // What Chloe is handed for each answer (knowledge notes, tool results, back-office replies): to
+    // the monitor, and on web demo calls to the caller's page too, to compare with what she says.
+    let lookupCount = 0;
+    const showLookup = (draft: LookupDraft) => {
+      const lookup: LookupEvent = { ...draft, callId, id: `k${++lookupCount}`, ts: Date.now() };
+      reporter.send({ type: 'lookup', lookup });
+      if (source === 'web') void notify({ type: 'lookup', lookup });
+    };
 
     let session: voice.AgentSession<CallUserData>;
     const live = config.AGENT_PIPELINE === 'live';
@@ -234,7 +244,9 @@ export default defineAgent({
         await hangup(live ? undefined : goodbye);
       },
       async searchKnowledge(question) {
-        return kb.searchFaq(question, new Date(), embedder);
+        const { text, trace } = await kb.searchFaqTraced(question, new Date(), embedder);
+        showLookup({ ...knowledgeLookup(trace, { sent: true, text }), kind: 'tool', tool: 'search_knowledge' });
+        return text;
       },
       async lookupHours(query) {
         // The client's calendar answers venue hours directly; the API (dynamic hours service) is
@@ -365,6 +377,7 @@ export default defineAgent({
     const instructionArgs = { source, callerNumber, now: callStart, timezone: config.TIMEZONE, venueOpen: kb.calendar.status(callStart).open };
     // Core facts + this week's opening hours. Everything else is looked up per question.
     const knowledge = kb.promptKnowledge(instructionArgs.now, config.TIMEZONE);
+    showLookup({ kind: 'card', text: knowledge, sent: true });
     const liveInstructions = live ? buildLiveInstructions(knowledge, instructionArgs) : undefined;
     const instructions = liveInstructions?.voice ?? buildInstructions(knowledge, instructionArgs, afterCallSms);
 
@@ -514,8 +527,14 @@ export default defineAgent({
     });
 
     session.on(voice.AgentSessionEventTypes.FunctionToolsExecuted, (ev) => {
-      // Tool arguments and results can hold phone numbers and personal data.
-      for (const call of ev.functionCalls) logger.info({ tool: call.name }, 'tool ran');
+      // Tool arguments and results can hold phone numbers and personal data: only names in the log.
+      // The cards go to the monitor (staff) and to the caller's own demo page.
+      for (const call of ev.functionCalls) {
+        logger.info({ tool: call.name }, 'tool ran');
+        if (call.name === 'search_knowledge') continue; // shown with its matches by services.searchKnowledge
+        const output = ev.functionCallOutputs.find((o) => o?.callId === call.callId);
+        showLookup(toolLookup(call.name, call.args, output?.output, output?.isError));
+      }
     });
 
     session.on(voice.AgentSessionEventTypes.Error, (ev) => {
@@ -559,9 +578,21 @@ export default defineAgent({
     // Cascade: each LLM turn gets Le Mans's matching answers just before the caller's message.
     // Speech-to-speech models have no text turn to edit: realtime uses search_knowledge, and
     // GPT-Live gets the same notes while the caller is still talking (below).
+    let lastCascadeLookup = '';
     const knowledgeNote =
       config.AGENT_PIPELINE === 'cascade'
-        ? createKnowledgeProvider(kb, { timezone: config.TIMEZONE, embedder, embedTimeoutMs: EMBED_TIMEOUT_REPLY_MS })
+        ? createKnowledgeProvider(kb, {
+            timezone: config.TIMEZONE,
+            embedder,
+            embedTimeoutMs: EMBED_TIMEOUT_REPLY_MS,
+            onLookup: (trace, note) => {
+              // The note is rebuilt for every generation of a turn (tool steps too): show it once.
+              const key = `${trace.query}\n${note ?? ''}`;
+              if (key === lastCascadeLookup) return;
+              lastCascadeLookup = key;
+              showLookup(knowledgeLookup(trace, { sent: Boolean(note), text: note }));
+            },
+          })
         : undefined;
     const agent = new Receptionist(instructions, config.AGENT_PIPELINE === 'cascade' ? 'say' : 'generate', afterCallSms, knowledgeNote);
     await session.start({ agent, room: ctx.room, inputOptions: { closeOnDisconnect: true } });
@@ -581,13 +612,16 @@ export default defineAgent({
       let turnSoFar = '';
       let lastLine = '';
       let lastAt = 0;
+      // Whether this caller turn already has a lookup card on the demo page and monitor.
+      let turnShown = false;
       const addNotes = async (segment: string, final: boolean) => {
         const line = `${turnSoFar} ${segment}`.trim();
         if (!line || (!final && (line.length - lastLine.length < 8 || Date.now() - lastAt < 350))) return;
         lastLine = line;
         lastAt = Date.now();
         const turns: ConversationTurn[] = [...callerTurns.slice(-2), line].map((text) => ({ role: 'user', text }));
-        const note = await kb.contextForAsync(turns, {
+        const earlier = new Set(sentAnswers);
+        const trace = await kb.traceAsync(turns, {
           now: new Date(),
           timezone: config.TIMEZONE,
           exclude: sentAnswers,
@@ -595,10 +629,22 @@ export default defineAgent({
           embedder,
           embedTimeoutMs: EMBED_TIMEOUT_NOTE_MS,
         });
-        if (!note || sentNotes.has(note.text) || ended) return;
+        const note = trace.context;
+        if (ended) return;
+        if (!note || sentNotes.has(note.text)) {
+          // Nothing new for Chloe. Still show the search once per turn, so a tester can see why
+          // (not for lines with nothing to search, such as "thanks, bye", or the caller's details).
+          if (final && !turnShown && trace.hits.length > 0 && !trace.details) {
+            turnShown = true;
+            showLookup(knowledgeLookup(trace, { sent: false, earlier }));
+          }
+          return;
+        }
         sentNotes.add(note.text);
         for (const id of note.faqIds) sentAnswers.add(id);
         duplex.appendThinking(note.text);
+        turnShown = true;
+        showLookup(knowledgeLookup(trace, { sent: true, earlier }));
         logger.debug({ answers: note.faqIds, hours: note.hours, menu: note.menu, semantic: note.semantic }, 'knowledge note added');
       };
       // One at a time, so two transcript updates never send the same answer twice.
@@ -663,6 +709,7 @@ export default defineAgent({
             history.push({ role: 'user', text: turnSoFar });
             turnSoFar = '';
             lastLine = '';
+            turnShown = false;
           }
           watchTransferPromise(ev.item, history);
           history.push({ role: 'assistant', text: ev.item.textContent });
@@ -680,6 +727,11 @@ export default defineAgent({
         const item = (ev.event as { item?: BackendItem }).item;
         if (item?.type === 'function_call' && item.name === 'transfer_call') lastTransferCallAt = Date.now();
         logger.info({ delegation: ev.delegation_id, kind: item?.type, tool: item?.name }, 'GPT-Live backend output');
+        // The back office's written answer, which the voice model then speaks in its own words.
+        if (item?.type === 'message') {
+          const text = backendMessageText(item);
+          if (text) showLookup({ kind: 'backend', text, sent: true });
+        }
       });
     }
   },

@@ -24,6 +24,56 @@ export interface TranscriptLine {
   ts: number;
 }
 
+/** One of Le Mans's answers that a knowledge search considered (mirrors the backend's KnowledgeMatch). */
+export interface KnowledgeMatch {
+  id: string;
+  topic: string;
+  q: string;
+  a: string;
+  score: number;
+  /** given: in what Chloe received; earlier: given earlier in the call; unused: not picked. */
+  status: 'given' | 'earlier' | 'unused';
+}
+
+/** Something Chloe was handed while answering (mirrors the backend's LookupEvent). */
+export interface LookupEvent {
+  callId?: string;
+  id: string;
+  /** card: always in her prompt; note: answers found for the caller's words; tool: a tool result; backend: GPT-Live's back office. */
+  kind: 'card' | 'note' | 'tool' | 'backend';
+  tool?: string;
+  query?: string;
+  mode?: 'hybrid' | 'keyword';
+  matches?: KnowledgeMatch[];
+  hours?: string;
+  menu?: string;
+  text?: string;
+  sent: boolean;
+  ms?: number;
+  ts: number;
+}
+
+/** Adds a lookup once (a reconnect can deliver it again), keeping time order. */
+export function addLookup(lookups: LookupEvent[], l: LookupEvent): LookupEvent[] {
+  if (lookups.some((x) => x.id === l.id)) return lookups;
+  const at = lookups.findIndex((x) => x.ts > l.ts);
+  return at < 0 ? [...lookups, l] : [...lookups.slice(0, at), l, ...lookups.slice(at)];
+}
+
+export type TimelineItem = { type: 'line'; line: TranscriptLine } | { type: 'lookup'; lookup: LookupEvent };
+
+/** Transcript lines with each lookup slotted in before the first line that started after it. */
+export function mergeTimeline(lines: TranscriptLine[], lookups: LookupEvent[]): TimelineItem[] {
+  const out: TimelineItem[] = [];
+  let i = 0;
+  for (const line of lines) {
+    while (i < lookups.length && lookups[i].ts < line.ts) out.push({ type: 'lookup', lookup: lookups[i++] });
+    out.push({ type: 'line', line });
+  }
+  while (i < lookups.length) out.push({ type: 'lookup', lookup: lookups[i++] });
+  return out;
+}
+
 export interface SpeakerNames {
   bot: string;
   user: string;

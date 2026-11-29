@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import Logo from '../components/Logo';
 import TranscriptLog from '../components/TranscriptLog';
 import { useMonitorFeed, type MonitoredCall } from '../hooks/useMonitorFeed';
+import { useStoredFlag } from '../hooks/useStoredFlag';
 import { downloadText, fileStamp, finalizeAll, toPlainText, DEFAULT_NAMES } from '../lib/transcript';
 
 const EMPTY_CALLS = 'No calls yet. Start a web demo or ring the phone line.';
@@ -11,6 +12,7 @@ const EMPTY_CALLS = 'No calls yet. Start a web demo or ring the phone line.';
 export default function MonitorPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [follow, setFollow] = useState(true);
+  const [showLookups, setShowLookups] = useStoredFlag('lemans.monitor.showLookups', true);
   const followRef = useRef(follow);
   followRef.current = follow;
 
@@ -56,6 +58,15 @@ export default function MonitorPage() {
             <span>{selected ? callTitle(selected) : 'Select a call'}</span>
             <span className="flex items-center gap-3">
               <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={showLookups}
+                  onChange={(e) => setShowLookups(e.target.checked)}
+                  className="accent-brand"
+                />
+                Show lookups
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5">
                 <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} className="accent-brand" />
                 Follow newest call
               </label>
@@ -71,6 +82,7 @@ export default function MonitorPage() {
           </div>
           <TranscriptLog
             lines={lines}
+            lookups={showLookups ? selected?.lookups : undefined}
             startedAt={selected?.startedAt ?? null}
             emptyText="Transcript will stream here live"
             className="min-h-0 flex-1 max-[720px]:min-h-[360px]"

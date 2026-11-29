@@ -15,13 +15,19 @@ test('caller asks the Saturday hours, Chloe answers, then hangs up on goodbye', 
   await expect(page.getByText(/time are you/i).first()).toBeVisible({ timeout: 40_000 });
 
   // Answer comes from the client's opening-hours calendar: Saturdays in 2026 are 10am – 11pm.
-  await expect(page.getByText(/(10|ten)\b.*(11|eleven)/i)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/(10|ten)\b.*(11|eleven)/i).first()).toBeVisible({ timeout: 30_000 });
 
-  // The monitor API saw the same call with both sides of the conversation.
+  // Beside the transcript: the facts always in Chloe's prompt, then what was looked up for the
+  // question (the hours from the calendar).
+  await expect(page.getByTestId('lookup-card')).toBeVisible();
+  await expect(page.getByTestId('lookup-note').filter({ hasText: /Hours:/ }).first()).toBeVisible();
+
+  // The monitor API saw the same call with both sides of the conversation and the lookups.
   const { calls } = await (await request.get('/api/calls')).json();
   const call = calls[0];
   expect(call.source).toBe('web');
   expect(call.lines.some((l: { role: string; text: string }) => l.role === 'user' && /time are you/i.test(l.text))).toBe(true);
+  expect(call.lookups.some((l: { kind: string; hours?: string }) => l.kind === 'note' && l.hours)).toBe(true);
 
   // Caller says goodbye ~14 s later; Chloe says bye and ends the call herself (end_call tool).
   await expect(page.getByText('Call ended')).toBeVisible({ timeout: 45_000 });
